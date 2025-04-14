@@ -6,65 +6,91 @@
 import cv2
 import time
 
-def run():
 
-    # time
+def run():
+    # timing
     frame_time_start = 0
     frame_time_ms = 0
-
-    # framecounter
     frame_counter = 0
 
-    # create window and make it full-screen capable, set to 720p default
+    # create window
     cv2.namedWindow("multi-touch", cv2.WINDOW_NORMAL)
     cv2.resizeWindow("multi-touch", 720, 480)
 
-    # loop through the video frames
     while True:
-
-        # start time
+        # timing start
         frame_time_start = time.time()
 
-        # if the last frame of the video is reached, reset the frame_counter and start again
+        # reset frame if at end
         if frame_counter == cap.get(cv2.CAP_PROP_FRAME_COUNT):
             frame_counter = 0
             cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
         success, frame = cap.read()
+        if not success:
+            break
 
-        if success:
+        # copy and convert to grayscale
+        image = frame.copy()
+        image_gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-            # make a copy of the original frame
-            image = frame.copy()
+        # Background Subtraction
+        diff = cv2.absdiff(reference, image_gray)
 
-            #--------------------------
-            # your code goes here
-            #--------------------------
+        # Highpass filter
+        blur = cv2.blur(diff, (21, 21))
+        diff_2 = cv2.absdiff(diff, blur)
 
-            # show framecounter and frametime
-            cv2.putText(image, "frame #" + str(frame_counter), (0, 15), cv2.FONT_HERSHEY_PLAIN, 1, (255, 255, 255), 1, cv2.LINE_8)
-            cv2.putText(image, "time per frame: " + str(frame_time_ms) + "ms", (0, 30), cv2.FONT_HERSHEY_PLAIN, 1, (255, 255, 255), 1, cv2.LINE_8)
+        # Threshold
+        _, thresh = cv2.threshold(diff_2, 17, 255, cv2.THRESH_BINARY)
 
-            # display frame
-            cv2.imshow("multi-touch", image)
+        # Contour Detection
+        contours, hierarchy = cv2.findContours(thresh, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        if hierarchy is not None:
+            for contour in contours:
+                area = cv2.contourArea(contour)
+                if 6 < area < 100 and len(contour) >= 5:  # fitEllipse needs at least 5 points
+                        ellipse = cv2.fitEllipse(contour)
+                        cv2.ellipse(image, ellipse, (255, 255, 255), 2)  # Draw on color frame
+                        cv2.ellipse(thresh, ellipse, (255, 255, 255), 2)  # Draw on color frame
 
-            # need this!
-            k = cv2.waitKey(50)
-            if k==27: # Esc key to stop
-                break
+        # Text overlay
+        cv2.putText(image, f"frame #{frame_counter}", (10, 15),
+                    cv2.FONT_HERSHEY_PLAIN, 1, (255, 255, 255), 1)
+        cv2.putText(image, f"time per frame: {frame_time_ms}ms", (10, 30),
+                    cv2.FONT_HERSHEY_PLAIN, 1, (255, 255, 255), 1)
 
-            # count the frame
-            frame_counter += 1
+        # Show results
+        cv2.imshow("multi-touch", image)
+        # Optionally show threshold debug window
+        cv2.imshow("threshold", thresh)
 
-            # calculate time in milliseconds
-            frame_time_ms = round((time.time() - frame_time_start)*1000)
+        # Break on ESC
+        key = cv2.waitKey(50)
+        if key == 27:
+            break
+
+        # Update counters
+        frame_counter += 1
+        frame_time_ms = round((time.time() - frame_time_start) * 1000)
+
+    # Release everything
+    cap.release()
+    cv2.destroyAllWindows()
 
 # open video stream
-#cap = cv2.VideoCapture(0, cv2.CAP_DSHOW) # open camera
-cap = cv2.VideoCapture("mt_camera_raw.AVI", cv2.CAP_FFMPEG) # open video file (complete PATH might be needed!)
+cap = cv2.VideoCapture("video/mt_camera_raw.AVI", cv2.CAP_FFMPEG)  # adjust path if needed
 if not cap.isOpened():
     print('Unable to load the video, please check path and filename!')
     quit()
 
-# run main program
+# Read the first frame to use as background reference
+ret, first_frame = cap.read()
+if not ret:
+    print('Failed to read the first frame!')
+    quit()
+reference = cv2.cvtColor(first_frame, cv2.COLOR_BGR2GRAY)
+
+
+# run main
 run()

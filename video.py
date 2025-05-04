@@ -1,13 +1,14 @@
-# Multitouch Finger Detection Framework v5.1
+# Multitouch Finger Detection Framework with Blob Tracking
 # for Python & OpenCV
-#
-# Bjoern Froemmer, January 2010 - October 2024
 
 import cv2
 import time
-
+from blob_tracker import BlobTracker
 
 def run():
+    # Initialize blob tracker
+    tracker = BlobTracker(max_distance=50)
+    
     # timing
     frame_time_start = 0
     frame_time_ms = 0
@@ -46,13 +47,13 @@ def run():
 
         # Contour Detection
         contours, hierarchy = cv2.findContours(thresh, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        
+        # Update blob tracker with new contours
         if hierarchy is not None:
-            for contour in contours:
-                area = cv2.contourArea(contour)
-                if 6 < area < 100 and len(contour) >= 5:  # fitEllipse needs at least 5 points
-                        ellipse = cv2.fitEllipse(contour)
-                        cv2.ellipse(image, ellipse, (255, 255, 255), 2)  # Draw on color frame
-                        cv2.ellipse(thresh, ellipse, (255, 255, 255), 2)  # Draw on color frame
+            valid_contours = [contour for contour in contours 
+                              if 6 < cv2.contourArea(contour) < 100 and len(contour) >= 5]
+            tracked_blobs = tracker.update(valid_contours)
+            image = tracker.draw_blobs(image)
 
         # Text overlay
         cv2.putText(image, f"frame #{frame_counter}", (10, 15),
@@ -90,7 +91,6 @@ if not ret:
     print('Failed to read the first frame!')
     quit()
 reference = cv2.cvtColor(first_frame, cv2.COLOR_BGR2GRAY)
-
 
 # run main
 run()

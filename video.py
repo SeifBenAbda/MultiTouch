@@ -93,7 +93,7 @@ def run():
     cv2.destroyAllWindows()
 
 # open video stream
-cap = cv2.VideoCapture("/Users/ChiThien/Saveloads/HDA/multitouch/vscode/mutiltouch/video/mt_camera_raw.AVI", cv2.CAP_FFMPEG)  # adjust path if needed
+cap = cv2.VideoCapture("D://University//SS_25//Multi-touch//Praktikum//mutiltouch//video//mt_camera_raw.AVI", cv2.CAP_FFMPEG)  # adjust path if needed
 if not cap.isOpened():
     print('Unable to load the video, please check path and filename!')
     quit()

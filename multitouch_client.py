@@ -363,56 +363,81 @@ class MultiTouchClient:
     def update_continuous_gestures(self):
         """Handle continuous multi-touch gestures"""
         active_cursor_list = [self.cursors[sid] for sid in self.active_cursors if sid in self.cursors]
-
+        
+        if not active_cursor_list:
+            return
+            
+        # Check if any cursor is selecting an object
+        selected_obj = None
+        for cursor_id in self.selected_objects:
+            if cursor_id in self.active_cursors:
+                selected_obj = self.selected_objects[cursor_id]
+                break
+                
+        # Single touch logic
         if len(active_cursor_list) == 1:
-            # Single touch - translation
             cursor = active_cursor_list[0]
             if cursor.session_id in self.selected_objects:
                 obj = self.selected_objects[cursor.session_id]
-                # Direct position-based movement instead of velocity-based
-                new_x = cursor.x + obj.drag_offset_x
-                new_y = cursor.y + obj.drag_offset_y
-                obj.x = new_x
-                obj.y = new_y
-
+                # Direct position-based movement for smooth dragging
+                obj.x = cursor.x + obj.drag_offset_x
+                obj.y = cursor.y + obj.drag_offset_y
+            
+        # Two touch logic - handles both object manipulation and background manipulation
         elif len(active_cursor_list) == 2:
-            # Two-finger gestures - scale and rotate
             cursor1, cursor2 = active_cursor_list[0], active_cursor_list[1]
-
-            # Calculate center point
+            
+            # Calculate center point between two touches
             center_x = (cursor1.x + cursor2.x) / 2
             center_y = (cursor1.y + cursor2.y) / 2
-
-            # Calculate distance and angle
+            
+            # Calculate distance and angle between touches
             dx = cursor2.x - cursor1.x
             dy = cursor2.y - cursor1.y
             current_distance = math.sqrt(dx*dx + dy*dy)
             current_angle = math.atan2(dy, dx)
-
+            
+            # Initialize values if we just started a gesture
             if self.interaction_state == "idle":
-                # Initialize multi-touch gesture
                 self.initial_distance = current_distance
                 self.initial_angle = current_angle
                 self.gesture_center = (center_x, center_y)
                 self.interaction_state = "multi_touch"
-
+            
+            # Continue gesture
             elif self.interaction_state == "multi_touch":
-                # Scale based on distance change
+                # Determine which objects to transform
+                objects_to_transform = []
+                
+                # If an object is selected, only transform that object
+                if selected_obj is not None:
+                    objects_to_transform = [selected_obj]
+                    transform_center = (selected_obj.x, selected_obj.y)  # Use object center
+                else:
+                    # Otherwise transform all objects (background manipulation)
+                    objects_to_transform = self.objects
+                    transform_center = (center_x, center_y)  # Use touch center
+                
+                # Calculate scale factor
                 if self.initial_distance > 0:
                     scale_factor = current_distance / self.initial_distance
-                    if abs(scale_factor - 1.0) > 0.05:  # Threshold to avoid jitter
-                        for obj in self.objects:
-                            obj.scale(scale_factor, center_x, center_y)
+                    
+                    # Apply scaling if change is significant
+                    if abs(scale_factor - 1.0) > 0.01:  # More sensitive threshold
+                        for obj in objects_to_transform:
+                            obj.scale(scale_factor, transform_center[0], transform_center[1])
                         self.initial_distance = current_distance
-
-                # Rotate based on angle change
+                # Calculate rotation
                 angle_diff = current_angle - self.initial_angle
-                if abs(angle_diff) > 0.1:  # Threshold to avoid jitter
-                    for obj in self.objects:
-                        obj.rotate(angle_diff, center_x, center_y)
+                
+                # Apply rotation if change is significant
+                if abs(angle_diff) > 0.01:  # More sensitive threshold
+                    for obj in objects_to_transform:
+                        obj.rotate(angle_diff, transform_center[0], transform_center[1])
                     self.initial_angle = current_angle
+        
+        # Reset state when not in multi-touch
         else:
-            # Reset interaction state when not in multi-touch
             if self.interaction_state == "multi_touch":
                 self.interaction_state = "idle"
 
@@ -422,7 +447,8 @@ class MultiTouchClient:
         instructions = [
             "Multi-Touch Gestures:",
             "• Single touch: Select and drag objects",
-            "• Two fingers: Scale and rotate all objects",
+            "• Two fingers on object: Scale and rotate that object",
+            "• Two fingers on background: Scale and rotate all objects",
             f"Active touches: {len(self.active_cursors)}",
             f"Objects: {len(self.objects)}"
         ]

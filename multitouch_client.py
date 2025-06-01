@@ -266,6 +266,9 @@ class MultiTouchClient:
             if obj.contains_point(cursor.x, cursor.y):
                 obj.selected = True
                 self.selected_objects[cursor.session_id] = obj
+                # Store offset between cursor and object center for smooth dragging
+                obj.drag_offset_x = obj.x - cursor.x
+                obj.drag_offset_y = obj.y - cursor.y
                 break
 
     def remove_tuio_cursor(self, cursor):
@@ -366,8 +369,11 @@ class MultiTouchClient:
             cursor = active_cursor_list[0]
             if cursor.session_id in self.selected_objects:
                 obj = self.selected_objects[cursor.session_id]
-                # Simple translation based on velocity
-                obj.translate(cursor.x_vel * 10, cursor.y_vel * 10)
+                # Direct position-based movement instead of velocity-based
+                new_x = cursor.x + obj.drag_offset_x
+                new_y = cursor.y + obj.drag_offset_y
+                obj.x = new_x
+                obj.y = new_y
 
         elif len(active_cursor_list) == 2:
             # Two-finger gestures - scale and rotate

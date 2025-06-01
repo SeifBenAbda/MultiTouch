@@ -123,11 +123,31 @@ class ShapeRecognizer:
         if isinstance(points, np.ndarray):
             points = [(float(p[0]), float(p[1])) for p in points]
         
-        # Get recognized gesture name
-        gesture_name = self.dollar.get_gesture(points)
-        
-        # Calculate confidence (could be enhanced)
-        # Currently returning a default confidence of 1.0
-        confidence = 1.0
-        
-        return gesture_name, confidence
+        try:
+            # Check if the path has enough variation in both dimensions
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            
+            x_range = max(xs) - min(xs)
+            y_range = max(ys) - min(ys)
+            
+            # If the path is too flat in either dimension, don't attempt recognition
+            if x_range < 10 or y_range < 10:
+                print("Path has insufficient variation in one or both dimensions")
+                return None, 0.0
+                
+            # Get recognized gesture name
+            gesture_name = self.dollar.get_gesture(points)
+            
+            # Calculate confidence (could be enhanced)
+            # Currently returning a default confidence of 1.0
+            confidence = 1.0
+            
+            return gesture_name, confidence
+            
+        except ZeroDivisionError:
+            print("ZeroDivisionError during gesture recognition - path is too flat")
+            return None, 0.0
+        except Exception as e:
+            print(f"Error during gesture recognition: {str(e)}")
+            return None, 0.0

@@ -9,7 +9,7 @@ from multiprocessing import Process
 # Import your existing classes
 from tuio_server import TuioServer
 from blob_tracker import BlobTracker
-
+TEMPLATES_IMAGE_PATH = './templates.gif'
 class VideoProcessor:
     """Processes video input and tracks blobs"""
 

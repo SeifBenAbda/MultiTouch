@@ -143,14 +143,38 @@ class Stroke:
       self.points = new_points
 
    def scale_to(self, size):
-      B = self.bounding_box()
-      new_points = []
+      """Scales the points to fit in a box of size `size`."""
+      # get bounding box
+      min_x = float("inf")
+      max_x = float("-inf")
+      min_y = float("inf")
+      max_y = float("-inf")
       for p in self.points:
-         new_points.append((
-            p[0] * size / B[0],
-            p[1] * size / B[1]
-         ))
-      self.points = new_points
+         min_x = min(min_x, p[0])
+         min_y = min(min_y, p[1])
+         max_x = max(max_x, p[0])
+         max_y = max(max_y, p[1])
+      
+      # calculate scale factors
+      width = max_x - min_x
+      height = max_y - min_y
+      
+      # Prevent division by zero
+      if width < 0.0001:  # Almost zero width
+         width = 0.0001
+      if height < 0.0001:  # Almost zero height
+         height = 0.0001
+         
+      # compute scale factors
+      B = (width, height)
+      
+      # scale points to fit the box
+      newpoints = []
+      for p in self.points:
+         qx = p[0] * size / B[0]
+         qy = p[1] * size / B[1]
+         newpoints.append((qx, qy))
+      self.points = newpoints
 
    def bounding_box(self):
       minX, maxX = inf, -inf

@@ -31,19 +31,103 @@ class TuioCursor:
 
 class DrawableObject:
     """Base class for drawable and manipulatable objects"""
-    def __init__(self, x, y, size=50):
+    def __init__(self, x, y, size=50, shape_type="circle", points=None):
         self.x = x
         self.y = y
         self.size = size
         self.color = (100, 150, 255)
         self.rotation = 0
         self.selected = False
+        self.shape_type = shape_type  # Type of shape: circle, triangle, square, etc.
+        self.points = points or []  # Points defining the shape
+        
+        # Generate default points for basic shapes if not provided
+        if not self.points:
+            self.generate_shape_points()
+
+    def generate_shape_points(self):
+        """Generate points for standard shapes based on shape_type"""
+        if self.shape_type == "circle":
+            # For circle, we'll use a 16-point approximation
+            num_points = 16
+            self.points = []
+            for i in range(num_points):
+                angle = (2 * math.pi * i) / num_points
+                px = self.size * math.cos(angle)
+                py = self.size * math.sin(angle)
+                self.points.append((px, py))
+        elif self.shape_type == "triangle":
+            # Equilateral triangle
+            self.points = [
+                (0, -self.size),                  # Top
+                (self.size * 0.866, self.size/2), # Bottom right
+                (-self.size * 0.866, self.size/2) # Bottom left
+            ]
+        elif self.shape_type == "rectangle":
+            w = self.size * 1.2
+            h = self.size * 0.7
+            self.points = [
+                (-w, -h), (w, -h), (w, h), (-w, h)
+            ]
+        elif self.shape_type == "star":
+            # 5-pointed star
+            self.points = []
+            for i in range(5):
+                # Outer point
+                angle_out = (2 * math.pi * i) / 5 - math.pi/2
+                x_out = self.size * math.cos(angle_out)
+                y_out = self.size * math.sin(angle_out)
+                self.points.append((x_out, y_out))
+                
+                # Inner point
+                angle_in = (2 * math.pi * i) / 5 + math.pi/5 - math.pi/2
+                x_in = (self.size * 0.4) * math.cos(angle_in)
+                y_in = (self.size * 0.4) * math.sin(angle_in)
+                self.points.append((x_in, y_in))
+        elif self.shape_type == "arrow":
+            # Simple arrow shape
+            w = self.size * 0.8
+            h = self.size
+            self.points = [
+                (0, -h),      # Tip
+                (-w/2, 0),    # Left wing
+                (-w/4, 0),    # Left indent
+                (-w/4, h/2),  # Left base
+                (w/4, h/2),   # Right base
+                (w/4, 0),     # Right indent
+                (w/2, 0)      # Right wing
+            ]
 
     def contains_point(self, x, y):
         """Check if point is inside object"""
-        dx = x - self.x
-        dy = y - self.y
-        return (dx * dx + dy * dy) <= (self.size * self.size)
+        # For circles, use the old calculation
+        if self.shape_type == "circle":
+            dx = x - self.x
+            dy = y - self.y
+            return (dx * dx + dy * dy) <= (self.size * self.size)
+            
+        # For other shapes, use point-in-polygon algorithm
+        # First, transform the point to object's local space
+        local_x = x - self.x
+        local_y = y - self.y
+        
+        # Rotate the point to match the object's orientation
+        cos_r = math.cos(-self.rotation)
+        sin_r = math.sin(-self.rotation)
+        rx = local_x * cos_r - local_y * sin_r
+        ry = local_x * sin_r + local_y * cos_r
+        
+        # Ray casting algorithm for point in polygon
+        inside = False
+        n = len(self.points)
+        for i in range(n):
+            j = (i + 1) % n
+            if ((self.points[i][1] > ry) != (self.points[j][1] > ry)) and \
+               (rx < self.points[i][0] + (self.points[j][0] - self.points[i][0]) * \
+                (ry - self.points[i][1]) / (self.points[j][1] - self.points[i][1])):
+                inside = not inside
+                
+        return inside
 
     def translate(self, dx, dy):
         """Move object by dx, dy"""
@@ -81,18 +165,40 @@ class DrawableObject:
         self.x = center_x + new_x
         self.y = center_y + new_y
         self.rotation += angle
-
+        
     def draw(self, screen):
         """Draw the object"""
         color = (255, 100, 100) if self.selected else self.color
-        pygame.draw.circle(screen, color, (int(self.x), int(self.y)), int(self.size))
-
+        
+        if self.shape_type == "circle":
+            # Draw circle
+            pygame.draw.circle(screen, color, (int(self.x), int(self.y)), int(self.size))
+        else:
+            # Draw polygon
+            transformed_points = []
+            for point in self.points:
+                # Rotate point
+                px, py = point
+                cos_r = math.cos(self.rotation)
+                sin_r = math.sin(self.rotation)
+                rotated_x = px * cos_r - py * sin_r
+                rotated_y = px * sin_r + py * cos_r
+                
+                # Translate to object position
+                screen_x = int(rotated_x + self.x)
+                screen_y = int(rotated_y + self.y)
+                transformed_points.append((screen_x, screen_y))
+                
+            # Draw the polygon
+            if len(transformed_points) >= 3:
+                pygame.draw.polygon(screen, color, transformed_points)
+        
         # Draw rotation indicator
-        end_x = self.x + self.size * math.cos(self.rotation)
-        end_y = self.y + self.size * math.sin(self.rotation)
+        end_x = self.x + self.size/2 * math.cos(self.rotation)
+        end_y = self.y + self.size/2 * math.sin(self.rotation)
         pygame.draw.line(screen, (255, 255, 255),
                          (int(self.x), int(self.y)),
-                         (int(end_x), int(end_y)), 3)
+                         (int(end_x), int(end_y)), 2)
 
 class GestureRecognizer:
     """Simple gesture recognition using path analysis"""
@@ -336,35 +442,40 @@ class MultiTouchClient:
     def handle_shape_gesture(self, shape_name, x, y):
         """Handle recognized shape gestures"""
         # Create a new object with shape-specific properties
-        new_obj = DrawableObject(x, y, 50)
-        
-        # Customize object based on shape
-        if shape_name == "triangle":
-            new_obj.color = (255, 150, 0)  # Orange
-        elif shape_name == "square":
-            new_obj.color = (0, 200, 0)    # Green
-        elif shape_name == "rectangle":
-            new_obj.color = (0, 150, 255)  # Light blue
-        elif shape_name == "pentagon":
-            new_obj.color = (200, 0, 200)  # Purple
-        elif shape_name == "hexagon":
-            new_obj.color = (255, 255, 0)  # Yellow
-        elif shape_name == "circle":
-            new_obj.color = (255, 0, 0)    # Red
-        elif shape_name == "star":
-            new_obj.color = (255, 255, 100) # Light yellow
-        elif shape_name == "arrow":
-            new_obj.color = (100, 255, 100) # Light green
-        else:
-            new_obj.color = (200, 200, 200) # Gray for unknown shapes
+        if shape_name in ["triangle", "square", "rectangle", "pentagon", "hexagon", "circle", "star", "arrow"]:
+            # Create new object with recognized shape
+            new_obj = DrawableObject(x, y, 50, shape_type=shape_name)
             
-        self.objects.append(new_obj)
+            # Customize object color based on shape
+            if shape_name == "triangle":
+                new_obj.color = (255, 150, 0)  # Orange
+            elif shape_name == "square":
+                new_obj.color = (0, 200, 0)    # Green
+            elif shape_name == "rectangle":
+                new_obj.color = (0, 150, 255)  # Light blue
+            elif shape_name == "pentagon":
+                new_obj.color = (200, 0, 200)  # Purple
+            elif shape_name == "hexagon":
+                new_obj.color = (255, 255, 0)  # Yellow
+            elif shape_name == "circle":
+                new_obj.color = (255, 0, 0)    # Red
+            elif shape_name == "star":
+                new_obj.color = (255, 255, 100) # Light yellow
+            elif shape_name == "arrow":
+                new_obj.color = (100, 255, 100) # Light green
+            
+            self.objects.append(new_obj)
+            print(f"Created new {shape_name} object")
+        else:
+            # For shapes without closed contours, just print a message
+            print(f"Recognized {shape_name}, but it's not a closed shape that can be created")
     
     def handle_circle_gesture(self, x, y):
-        """Handle circle gesture - create new object"""
-        new_obj = DrawableObject(x, y, 50)
+        """Handle circle gesture - create new circle object"""
+        new_obj = DrawableObject(x, y, 50, shape_type="circle")
         new_obj.color = (255, 200, 100)  # Different color for gesture-created objects
         self.objects.append(new_obj)
+        print("Created new circle object")
 
     def handle_line_gesture(self, path):
         """Handle line gesture - delete objects along the line"""
@@ -466,10 +577,6 @@ class MultiTouchClient:
         """Draw user interface elements"""
         # Instructions
         instructions = [
-            "Multi-Touch Gestures:",
-            "• Single touch: Select and drag objects",
-            "• Two fingers on object: Scale and rotate that object",
-            "• Two fingers on background: Scale and rotate all objects",
             f"• Press 'E' to activate edit mode, 'Q' to deactivate",
             f"• Edit mode: {'ACTIVE' if self.edit_mode else 'INACTIVE'}",
             f"Active touches: {len(self.active_cursors)}",

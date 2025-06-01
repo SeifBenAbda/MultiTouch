@@ -57,39 +57,43 @@ class VideoProcessor:
         if self.tuio_server and self.frame_count == 0:
             height, width = frame.shape[:2]
             self.tuio_server.set_dimensions(width, height)
-
-        # Background subtraction
-        fg_mask = self.background_subtractor.apply(frame)
-
-        # Morphological operations to clean up the mask
-        fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_OPEN, self.kernel_open)
-        fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, self.kernel_close)
-
-        # Additional filtering with Gaussian blur and threshold
-        fg_mask = cv2.GaussianBlur(fg_mask, (5, 5), 0)
-        _, fg_mask = cv2.threshold(fg_mask, 127, 255, cv2.THRESH_BINARY)
-
+            
+            # Capture reference frame for background subtraction
+            self.reference_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            self.frame_count += 1
+            return [], np.zeros_like(self.reference_frame)
+        
+        # Convert current frame to grayscale
+        image_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        
+        # Background Subtraction (simple difference from reference)
+        diff = cv2.absdiff(self.reference_frame, image_gray)
+        
+        # Highpass filter (using blur and diff)
+        blur = cv2.blur(diff, (21, 21))
+        diff_2 = cv2.absdiff(diff, blur)
+        
+        # Threshold
+        _, thresh = cv2.threshold(diff_2, 17, 255, cv2.THRESH_BINARY)
+        
         # Find contours
-        contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
+        contours, hierarchy = cv2.findContours(thresh, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        
         # Filter contours by area and shape
         valid_contours = []
-        for contour in contours:
-            area = cv2.contourArea(contour)
-            if 50 < area < 5000:  # Reasonable size for finger/hand blobs
-                # Check if contour is roughly circular/elliptical
-                if len(contour) >= 5:
-                    valid_contours.append(contour)
-
+        if hierarchy is not None:
+            valid_contours = [contour for contour in contours
+                            if 6 < cv2.contourArea(contour) < 100 and len(contour) >= 5]
+        
         # Update blob tracker
         tracked_blobs = self.blob_tracker.update(valid_contours)
-
-        # Send TUIO data
-        if self.tuio_server and tracked_blobs:
-            self.tuio_server.send_tuio_data(tracked_blobs)
-
+        
+        # Send TUIO data (always send, even if no blobs)
+        if self.tuio_server:
+            self.tuio_server.send_tuio_data(self.blob_tracker.prev_frame_blobs)
+        
         self.frame_count += 1
-        return tracked_blobs, fg_mask
+        return tracked_blobs, thresh
 
     def run(self, show_video=True):
         """Main processing loop"""

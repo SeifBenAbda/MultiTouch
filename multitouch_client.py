@@ -6,6 +6,7 @@ from pythonosc.osc_server import ThreadingOSCUDPServer
 import threading
 from collections import deque
 import numpy as np
+from gesture_recognizer import ShapeRecognizer
 
 class TuioCursor:
     """Represents a TUIO cursor/touch point"""
@@ -193,7 +194,14 @@ class MultiTouchClient:
         # Interaction state
         self.selected_objects = {}  # cursor_id -> object
         self.interaction_state = "idle"  # idle, translate, scale, rotate
-        self.gesture_recognizer = GestureRecognizer()
+
+        self.simple_gesture_recognizer = GestureRecognizer()
+        self.shape_recognizer = ShapeRecognizer()
+
+        # Recognition results display
+        self.recognized_shape = None
+        self.recognition_time = 0
+        self.shape_display_timeout = 3  # seconds
 
         # Multi-touch gesture tracking
         self.initial_distance = 0
@@ -275,15 +283,59 @@ class MultiTouchClient:
     def check_discrete_gestures(self, cursor):
         """Check for discrete gestures when cursor is removed"""
         path = list(cursor.path)
-
-        if self.gesture_recognizer.recognize_circle(path):
+        
+        if len(path) < 10:
+            return
+            
+        # Try to recognize using the $1 recognizer first
+        shape_name, confidence = self.shape_recognizer.recognize(path)
+        
+        if shape_name:
+            print(f"Shape recognized: {shape_name} with confidence {confidence:.2f}")
+            self.recognized_shape = shape_name
+            self.recognition_time = time.time()
+            # No longer create objects for recognized shapes
+            return
+            
+        # Fall back to simple gesture recognition for basic shapes
+        if self.simple_gesture_recognizer.recognize_circle(path):
             print("Circle gesture recognized!")
-            self.handle_circle_gesture(cursor.x, cursor.y)
-
-        elif self.gesture_recognizer.recognize_line(path):
+            self.recognized_shape = "circle (simple)"
+            self.recognition_time = time.time()
+            # No longer create a circle object
+        elif self.simple_gesture_recognizer.recognize_line(path):
             print("Line gesture recognized!")
-            self.handle_line_gesture(path)
+            self.recognized_shape = "line (simple)" 
+            self.recognition_time = time.time()
+            self.handle_line_gesture(path)  # Keep the line gesture functionality for deletion
 
+    def handle_shape_gesture(self, shape_name, x, y):
+        """Handle recognized shape gestures"""
+        # Create a new object with shape-specific properties
+        new_obj = DrawableObject(x, y, 50)
+        
+        # Customize object based on shape
+        if shape_name == "triangle":
+            new_obj.color = (255, 150, 0)  # Orange
+        elif shape_name == "square":
+            new_obj.color = (0, 200, 0)    # Green
+        elif shape_name == "rectangle":
+            new_obj.color = (0, 150, 255)  # Light blue
+        elif shape_name == "pentagon":
+            new_obj.color = (200, 0, 200)  # Purple
+        elif shape_name == "hexagon":
+            new_obj.color = (255, 255, 0)  # Yellow
+        elif shape_name == "circle":
+            new_obj.color = (255, 0, 0)    # Red
+        elif shape_name == "star":
+            new_obj.color = (255, 255, 100) # Light yellow
+        elif shape_name == "arrow":
+            new_obj.color = (100, 255, 100) # Light green
+        else:
+            new_obj.color = (200, 200, 200) # Gray for unknown shapes
+            
+        self.objects.append(new_obj)
+    
     def handle_circle_gesture(self, x, y):
         """Handle circle gesture - create new object"""
         new_obj = DrawableObject(x, y, 50)
@@ -365,8 +417,6 @@ class MultiTouchClient:
             "Multi-Touch Gestures:",
             "• Single touch: Select and drag objects",
             "• Two fingers: Scale and rotate all objects",
-            "• Circle gesture: Create new object",
-            "• Line gesture: Delete objects along path",
             f"Active touches: {len(self.active_cursors)}",
             f"Objects: {len(self.objects)}"
         ]
@@ -376,6 +426,11 @@ class MultiTouchClient:
             text = self.font.render(instruction, True, (255, 255, 255))
             self.screen.blit(text, (10, y_offset))
             y_offset += 30
+            
+        # Display recognized shape
+        if self.recognized_shape and time.time() - self.recognition_time < self.shape_display_timeout:
+            text = self.font.render(f"Recognized: {self.recognized_shape}", True, (255, 255, 0))
+            self.screen.blit(text, (self.width - 350, 10))
 
     def draw_cursors(self):
         """Draw current touch points and their paths"""

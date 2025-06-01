@@ -194,6 +194,7 @@ class MultiTouchClient:
         # Interaction state
         self.selected_objects = {}  # cursor_id -> object
         self.interaction_state = "idle"  # idle, translate, scale, rotate
+        self.edit_mode = False  # Add this line to initialize edit_mode attribute
 
         self.simple_gesture_recognizer = GestureRecognizer()
         self.shape_recognizer = ShapeRecognizer()
@@ -297,7 +298,20 @@ class MultiTouchClient:
             print(f"Shape recognized: {shape_name} with confidence {confidence:.2f}")
             self.recognized_shape = shape_name
             self.recognition_time = time.time()
-            # No longer create objects for recognized shapes
+            
+            # Only create/delete objects if edit mode is active
+            if self.edit_mode:
+                # Check for delete gesture (X shape)
+                if shape_name == "x" or shape_name == "delete":
+                    # Find object under the cursor to delete
+                    for obj in list(self.objects):
+                        if obj.contains_point(cursor.x, cursor.y):
+                            self.objects.remove(obj)
+                            print(f"Object deleted by delete gesture")
+                            break
+                else:
+                    # Create a new object with the drawn shape
+                    self.handle_shape_gesture(shape_name, cursor.x, cursor.y)
             return
             
         # Fall back to simple gesture recognition for basic shapes
@@ -305,12 +319,19 @@ class MultiTouchClient:
             print("Circle gesture recognized!")
             self.recognized_shape = "circle (simple)"
             self.recognition_time = time.time()
-            # No longer create a circle object
+            
+            # Only create objects if edit mode is active
+            if self.edit_mode:
+                self.handle_circle_gesture(cursor.x, cursor.y)
+                
         elif self.simple_gesture_recognizer.recognize_line(path):
             print("Line gesture recognized!")
             self.recognized_shape = "line (simple)" 
             self.recognition_time = time.time()
-            self.handle_line_gesture(path)  # Keep the line gesture functionality for deletion
+            
+            # Only delete objects if edit mode is active
+            if self.edit_mode:
+                self.handle_line_gesture(path)
 
     def handle_shape_gesture(self, shape_name, x, y):
         """Handle recognized shape gestures"""
@@ -449,6 +470,8 @@ class MultiTouchClient:
             "• Single touch: Select and drag objects",
             "• Two fingers on object: Scale and rotate that object",
             "• Two fingers on background: Scale and rotate all objects",
+            f"• Press 'E' to activate edit mode, 'Q' to deactivate",
+            f"• Edit mode: {'ACTIVE' if self.edit_mode else 'INACTIVE'}",
             f"Active touches: {len(self.active_cursors)}",
             f"Objects: {len(self.objects)}"
         ]
@@ -463,6 +486,11 @@ class MultiTouchClient:
         if self.recognized_shape and time.time() - self.recognition_time < self.shape_display_timeout:
             text = self.font.render(f"Recognized: {self.recognized_shape}", True, (255, 255, 0))
             self.screen.blit(text, (self.width - 350, 10))
+            
+        # Display edit mode status more prominently
+        if self.edit_mode:
+            mode_text = self.font.render("EDIT MODE ACTIVE", True, (0, 255, 0))
+            self.screen.blit(mode_text, (self.width - 350, 50))
 
     def draw_cursors(self):
         """Draw current touch points and their paths"""
@@ -484,6 +512,7 @@ class MultiTouchClient:
     def run(self):
         """Main application loop"""
         print("Multi-Touch Client started. Use your TUIO tracker to interact!")
+        print("Press 'E' to enable edit mode, 'Q' to disable edit mode")
 
         while self.running:
             # Handle pygame events
@@ -497,6 +526,14 @@ class MultiTouchClient:
                         # Clear all objects
                         self.objects.clear()
                         print("All objects cleared")
+                    elif event.key == pygame.K_e:
+                        # Enable edit mode
+                        self.edit_mode = True
+                        print("Edit mode activated: Shape creation and deletion enabled")
+                    elif event.key == pygame.K_q:
+                        # Disable edit mode
+                        self.edit_mode = False
+                        print("Edit mode deactivated")
 
             # Update continuous gestures
             self.update_continuous_gestures()

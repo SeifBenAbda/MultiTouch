@@ -158,6 +158,14 @@ class DrawableObject:
         # Move back
         self.x = center_x + rel_x
         self.y = center_y + rel_y
+        
+        # Scale the points that define the shape
+        if self.shape_type != "circle" and self.points:
+            new_points = []
+            for px, py in self.points:
+                # Scale each point
+                new_points.append((px * factor, py * factor))
+            self.points = new_points
 
     def rotate(self, angle, center_x, center_y):
         """Rotate object around center point"""
@@ -507,6 +515,7 @@ class Button:
         self.action = action
         self.color = color
         self.hover = False
+        self.last_click_time = 0 
         
     def draw(self, screen, font):
         # Draw button background
@@ -524,10 +533,14 @@ class Button:
         return self.hover
         
     def handle_click(self):
-        if self.hover:
-            self.action()
-            return True
-        return False
+            """Handle button click with debounce"""
+            current_time = time.time()
+            if self.hover and current_time - self.last_click_time > 0.3:  # 300ms debounce
+                self.last_click_time = current_time
+                if self.action:
+                    self.action()
+                    return True
+            return False
     
 class MultiTouchClient:
     """Main Multi-Touch Client Application"""
@@ -539,7 +552,7 @@ class MultiTouchClient:
         self.context_menu_active = False
         self.context_menu_position = (0, 0)
         self.context_menu_target = None
-
+        self.connection_mode_active = False
         self.connection_source = None
         self.connection_start_time = 0
         self.connection_in_progress = False
@@ -616,6 +629,8 @@ class MultiTouchClient:
                 "Load", self.show_load_dialog),
             Button(10 + (button_width + button_margin) * 2, start_y, button_width, button_height,
                 "Export", lambda: self.export_to_image()),
+            Button(10 + (button_width + button_margin) * 3, start_y, button_width, button_height,
+                "Connect: Off", self.toggle_connection_mode, color=(100, 100, 150))
         ]
         
     def toggle_grid(self):
@@ -655,6 +670,18 @@ class MultiTouchClient:
         print(f"Canvas exported as {filename}")
         return filename
 
+    def toggle_connection_mode(self):
+        """Toggle whether connection creation via long press is enabled"""
+        self.connection_mode_active = not self.connection_mode_active
+        
+        print(f"Connection mode {'activated' if self.connection_mode_active else 'deactivated'}")
+        
+        # Update the button text and color to reflect the new state
+        if hasattr(self, 'buttons') and len(self.buttons) >= 4:
+            connect_button = self.buttons[3]
+            connect_button.text = f"Connect: {'On' if self.connection_mode_active else 'Off'}"
+            connect_button.color = (100, 200, 100) if self.connection_mode_active else (100, 100, 150)
+        
     # Add to MultiTouchClient class
     def save_project(self, filename=None):
         if not filename:
@@ -731,6 +758,12 @@ class MultiTouchClient:
                     if (current_time - cursor.press_start_time > self.long_press_threshold and 
                         abs(cursor.x_vel) < 0.01 and abs(cursor.y_vel) < 0.01):
                         
+                        # Check if connection mode is active
+                        if not self.connection_mode_active:
+                            # Skip connection creation when mode is off
+                            cursor.press_start_time = 0
+                            continue
+                        
                         # Visual feedback
                         print(f"Long press detected on node {obj.node_id}")
                         
@@ -741,8 +774,6 @@ class MultiTouchClient:
                         
                         # Reset to prevent multiple triggers
                         cursor.press_start_time = 0
-                else:
-                    print("Selected object is not a MindMapNode - can't start connection")
 
     def check_three_finger_swipe(self):
         """Detect three-finger swipe gestures for undo/redo"""
@@ -1448,6 +1479,7 @@ class MultiTouchClient:
         instructions = [
             f"• Press 'E' to activate edit mode, 'Q' to deactivate",
             f"• Edit mode: {'ACTIVE' if self.edit_mode else 'INACTIVE'}",
+            f"• Connection mode: {'ACTIVE' if self.connection_mode_active else 'INACTIVE'}",
             f"Active touches: {len(self.active_cursors)}",
             f"Objects: {len(self.objects)}"
         ]
@@ -1457,6 +1489,10 @@ class MultiTouchClient:
             text = self.font.render(instruction, True, (255, 255, 255))
             self.screen.blit(text, (10, y_offset))
             y_offset += 30
+
+        if hasattr(self, 'buttons'):
+            for button in self.buttons:
+                button.draw(self.screen, self.font)
             
         # Display recognized shape
         if self.recognized_shape and time.time() - self.recognition_time < self.shape_display_timeout:
@@ -1677,6 +1713,21 @@ class MultiTouchClient:
                     elif event.key == pygame.K_y and pygame.key.get_mods() & pygame.KMOD_CTRL:
                         self.redo()
                 elif event.type == pygame.MOUSEBUTTONDOWN:
+                    if event.button == 1:  # Left click
+                        mouse_pos = pygame.mouse.get_pos()
+                        if hasattr(self, 'buttons'):
+                            # Update all button hover states
+                            for button in self.buttons:
+                                button.check_hover(mouse_pos)
+                            
+                            # Only handle click for the first button that's hovered
+                            button_clicked = False
+                            for button in self.buttons:
+                                if button.hover and not button_clicked:
+                                    if button.handle_click():
+                                        button_clicked = True
+                                        break  # Exit after handling one button
+                                
                     if self.context_menu_active:
                     # Check if click is outside menu to close it
                         x, y = pygame.mouse.get_pos()
@@ -1686,13 +1737,14 @@ class MultiTouchClient:
                                 menu_y - menu_height/2 <= y <= menu_y + menu_height/2):
                             self.context_menu_active = False
                     # Handle UI button clicks
-                    for button in self.buttons:
-                        if button.handle_click():
-                            break
+                    # for button in self.buttons:
+                    #     if button.handle_click():
+                    #         break
                 elif event.type == pygame.MOUSEMOTION:
                     # Update button hover states
-                    for button in self.buttons:
-                        button.check_hover(event.pos)
+                   if hasattr(self, 'buttons'):
+                        for button in self.buttons:
+                            button.check_hover(event.pos)
 
             if self.show_welcome:
                 self.theme.draw_welcome_screen(self.screen, self.start_mapping)  # Pass the callback
@@ -1729,8 +1781,8 @@ class MultiTouchClient:
             self.draw_ui()
             
             # Draw buttons
-            for button in self.buttons:
-                button.draw(self.screen, self.font)
+            # for button in self.buttons:
+            #     button.draw(self.screen, self.font)
 
             # Update display
             pygame.display.flip()

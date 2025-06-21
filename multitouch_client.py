@@ -482,7 +482,7 @@ class MindMapTheme:
         instructions = [
             "• Draw shapes to create nodes",
             "• Connect ideas with long-press + drag",
-            "• Two-finger tap for node options",
+            "• Three-finger tap for node options",
             "• Pinch to zoom, rotate with two fingers",
             "• Press 'E' to enter edit mode, 'Q' to exit"
         ]
@@ -585,10 +585,10 @@ class MultiTouchClient:
 
         # Objects to manipulate
         self.objects = [
-            MindMapNode(200, 200, 60, "circle", "Main Idea"),
-            MindMapNode(400, 300, 80, "triangle", "Concept"),
-            MindMapNode(600, 400, 70, "rectangle", "Detail"),
-            MindMapNode(800, 200, 90, "star", "Question")
+            MindMapNode(200, 200, 60, "circle"),
+            MindMapNode(400, 300, 80, "triangle"),
+            MindMapNode(600, 400, 70, "rectangle"),
+            MindMapNode(800, 200, 90, "star",)
         ]
         
 
@@ -972,7 +972,6 @@ class MultiTouchClient:
         
         # Options
         options = [
-            ("Edit Text", lambda: self.edit_node_text(self.context_menu_target)),
             ("Change Color", lambda: self.cycle_node_color(self.context_menu_target)),
             ("Change Shape", lambda: self.cycle_node_shape(self.context_menu_target)),
             ("Delete Node", lambda: self.delete_node(self.context_menu_target)),
@@ -1005,33 +1004,289 @@ class MultiTouchClient:
         if close_rect.collidepoint(mouse_pos) and mouse_click:
             self.context_menu_active = False
 
-    def edit_node_text(self, node):
-        """Open a text input for the node"""
-        # This would ideally use a proper text input library
-        # For simplicity, we'll just set some sample text
-        node.text = "Sample Text"  # In a real app, this would open a text input dialog
-        self.context_menu_active = False
 
     def cycle_node_color(self, node):
-        """Change the node color"""
-        colors = list(self.theme.node_colors.values())
-        if node.color in colors:
-            idx = colors.index(node.color)
-            node.color = colors[(idx + 1) % len(colors)]
-        else:
-            node.color = colors[0]
+        """Open a color palette for selecting node color"""
+        print(f"Opening color palette for node {node.node_id}")
+        
+        # Define color palette
+        colors = [
+            (255, 0, 0), (255, 128, 0), (255, 255, 0), (128, 255, 0),  # Red to Green
+            (0, 255, 0), (0, 255, 128), (0, 255, 255), (0, 128, 255),  # Green to Blue
+            (0, 0, 255), (128, 0, 255), (255, 0, 255), (255, 0, 128),  # Blue to Red
+            (255, 255, 255), (200, 200, 200), (150, 150, 150),         # White to Gray
+            (100, 100, 100), (50, 50, 50), (0, 0, 0)                   # Gray to Black
+        ]
+        
+        # Store original color in case user cancels
+        original_color = node.color if hasattr(node, 'color') else (255, 0, 0)
+        
+        # Color palette dimensions
+        palette_width = 320
+        palette_height = 220
+        cell_size = 40
+        cols = 6
+        rows = 3
+        
+        # Center palette on screen
+        palette_x = self.width // 2 - palette_width // 2
+        palette_y = self.height // 2 - palette_height // 2
+        
+        # Main color selection loop
+        selecting_color = True
+        
+        while selecting_color and self.running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                    selecting_color = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        # Cancel color selection
+                        print("Cancelled color selection")
+                        node.color = original_color
+                        selecting_color = False
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    if event.button == 1:  # Left click
+                        mouse_pos = pygame.mouse.get_pos()
+                        palette_rect = pygame.Rect(palette_x, palette_y, palette_width, palette_height)
+                        
+                        # Check if click is outside palette to close it
+                        if not palette_rect.collidepoint(mouse_pos):
+                            selecting_color = False
+                            continue
+                        
+                        # Check if a color was clicked
+                        for i, color in enumerate(colors):
+                            row = i // cols
+                            col = i % cols
+                            
+                            color_rect = pygame.Rect(
+                                palette_x + col * cell_size + 20,
+                                palette_y + row * cell_size + 60,
+                                cell_size - 4,
+                                cell_size - 4
+                            )
+                            
+                            if color_rect.collidepoint(mouse_pos):
+                                print(f"Selected color: {color}")
+                                node.color = color
+                                selecting_color = False
+                                break
+                                
+                        # Check for OK/Cancel buttons
+                        ok_button = pygame.Rect(palette_x + 60, palette_y + palette_height - 50, 80, 30)
+                        cancel_button = pygame.Rect(palette_x + palette_width - 140, palette_y + palette_height - 50, 80, 30)
+                        
+                        if ok_button.collidepoint(mouse_pos):
+                            selecting_color = False
+                        elif cancel_button.collidepoint(mouse_pos):
+                            node.color = original_color
+                            selecting_color = False
+            
+            # Redraw everything
+            self.screen.fill((30, 30, 30))
+            
+            # Draw all objects
+            for obj in self.objects:
+                obj.draw(self.screen)
+            
+            # Draw color palette background
+            palette_rect = pygame.Rect(palette_x, palette_y, palette_width, palette_height)
+            pygame.draw.rect(self.screen, (60, 60, 60), palette_rect)
+            pygame.draw.rect(self.screen, (200, 200, 200), palette_rect, 2)
+            
+            # Draw title
+            title_font = pygame.font.Font(None, 32)
+            title = title_font.render("Select Node Color", True, (255, 255, 255))
+            title_rect = title.get_rect(midtop=(palette_rect.centerx, palette_rect.top + 15))
+            self.screen.blit(title, title_rect)
+            
+            # Draw color options
+            for i, color in enumerate(colors):
+                row = i // cols
+                col = i % cols
+                
+                color_rect = pygame.Rect(
+                    palette_x + col * cell_size + 20,
+                    palette_y + row * cell_size + 60,
+                    cell_size - 4,
+                    cell_size - 4
+                )
+                
+                # Draw color square
+                pygame.draw.rect(self.screen, color, color_rect)
+                pygame.draw.rect(self.screen, (255, 255, 255), color_rect, 1)
+                
+                # Highlight selected color
+                if color == node.color:
+                    pygame.draw.rect(self.screen, (255, 255, 255), color_rect.inflate(4, 4), 2)
+            
+            # Draw buttons
+            ok_button = pygame.Rect(palette_x + 60, palette_y + palette_height - 50, 80, 30)
+            cancel_button = pygame.Rect(palette_x + palette_width - 140, palette_y + palette_height - 50, 80, 30)
+            
+            pygame.draw.rect(self.screen, (80, 120, 80), ok_button)
+            pygame.draw.rect(self.screen, (120, 80, 80), cancel_button)
+            
+            # Draw button text
+            button_font = pygame.font.Font(None, 24)
+            ok_text = button_font.render("OK", True, (255, 255, 255))
+            cancel_text = button_font.render("Cancel", True, (255, 255, 255))
+            
+            self.screen.blit(ok_text, (ok_button.centerx - ok_text.get_width() // 2, 
+                                    ok_button.centery - ok_text.get_height() // 2))
+            self.screen.blit(cancel_text, (cancel_button.centerx - cancel_text.get_width() // 2, 
+                                        cancel_button.centery - cancel_text.get_height() // 2))
+            
+            pygame.display.flip()
+            self.clock.tick(60)
+        
+        # Reset context menu after color selection
         self.context_menu_active = False
 
     def cycle_node_shape(self, node):
-        """Change the node shape"""
-        shapes = ["circle", "triangle", "square", "rectangle", "pentagon", "hexagon", "star"]
-        if node.shape_type in shapes:
-            idx = shapes.index(node.shape_type)
-            node.shape_type = shapes[(idx + 1) % len(shapes)]
-            node.generate_shape_points()
-        else:
-            node.shape_type = "circle"
-            node.generate_shape_points()
+        """Open a shape selection dialog with previews"""
+        print(f"Opening shape selection for node {node.node_id}")
+        
+        # Define available shapes with names and point generation functions
+        shapes = [
+            {"name": "Circle", "type": "circle", "preview": lambda x, y, s: pygame.draw.circle(self.screen, (255, 255, 255), (x, y), s)},
+            {"name": "Square", "type": "rectangle", "preview": lambda x, y, s: pygame.draw.rect(self.screen, (255, 255, 255), (x-s, y-s, 2*s, 2*s))},
+            {"name": "Triangle", "type": "triangle", "preview": lambda x, y, s: pygame.draw.polygon(self.screen, (255, 255, 255), [(x, y-s), (x-s, y+s), (x+s, y+s)])},
+            {"name": "Star", "type": "star", "preview": lambda x, y, s: self._draw_star(x, y, s)},
+            {"name": "Diamond", "type": "diamond", "preview": lambda x, y, s: pygame.draw.polygon(self.screen, (255, 255, 255), [(x, y-s), (x+s, y), (x, y+s), (x-s, y)])}
+        ]
+        
+        # Store original shape in case user cancels
+        original_shape_type = node.shape_type if hasattr(node, 'shape_type') else "circle"
+        
+        # Shape dialog dimensions
+        dialog_width = 500
+        dialog_height = 240
+        preview_size = 40
+        
+        # Center dialog on screen
+        dialog_x = self.width // 2 - dialog_width // 2
+        dialog_y = self.height // 2 - dialog_height // 2
+        
+        # Main shape selection loop
+        selecting_shape = True
+        
+        while selecting_shape and self.running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self.running = False
+                    selecting_shape = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        # Cancel shape selection
+                        print("Cancelled shape selection")
+                        node.shape_type = original_shape_type
+                        node.generate_shape_points()  # Regenerate the points based on original shape
+                        selecting_shape = False
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    if event.button == 1:  # Left click
+                        mouse_pos = pygame.mouse.get_pos()
+                        dialog_rect = pygame.Rect(dialog_x, dialog_y, dialog_width, dialog_height)
+                        
+                        # Check if click is outside dialog to close it
+                        if not dialog_rect.collidepoint(mouse_pos):
+                            selecting_shape = False
+                            continue
+                        
+                        # Check if a shape was clicked
+                        shape_clicked = False
+                        for i, shape in enumerate(shapes):
+                            shape_rect = pygame.Rect(
+                                dialog_x + 100,
+                                dialog_y + 60 + i * 35,
+                                dialog_width - 200,
+                                30
+                            )
+                            
+                            if shape_rect.collidepoint(mouse_pos):
+                                print(f"Selected shape: {shape['name']}")
+                                node.shape_type = shape['type']
+                                node.generate_shape_points()  # Regenerate the points based on new shape
+                                selecting_shape = False
+                                shape_clicked = True
+                                break
+                                
+                        # Check for OK/Cancel buttons
+                        ok_button = pygame.Rect(dialog_x + 60, dialog_y + dialog_height - 50, 80, 30)
+                        cancel_button = pygame.Rect(dialog_x + dialog_width - 140, dialog_y + dialog_height - 50, 80, 30)
+                        
+                        if ok_button.collidepoint(mouse_pos):
+                            selecting_shape = False
+                        elif cancel_button.collidepoint(mouse_pos):
+                            node.shape_type = original_shape_type
+                            node.generate_shape_points()  # Regenerate the points based on original shape
+                            selecting_shape = False
+            
+            # Redraw everything
+            self.screen.fill((30, 30, 30))
+            
+            # Draw all objects
+            for obj in self.objects:
+                obj.draw(self.screen)
+            
+            # Draw shape dialog background
+            dialog_rect = pygame.Rect(dialog_x, dialog_y, dialog_width, dialog_height)
+            pygame.draw.rect(self.screen, (60, 60, 60), dialog_rect)
+            pygame.draw.rect(self.screen, (200, 200, 200), dialog_rect, 2)
+            
+            # Draw title
+            title_font = pygame.font.Font(None, 32)
+            title = title_font.render("Select Node Shape", True, (255, 255, 255))
+            title_rect = title.get_rect(midtop=(dialog_rect.centerx, dialog_rect.top + 15))
+            self.screen.blit(title, title_rect)
+            
+            # Draw shape options
+            shape_font = pygame.font.Font(None, 24)
+            for i, shape in enumerate(shapes):
+                shape_rect = pygame.Rect(
+                    dialog_x + 100,
+                    dialog_y + 60 + i * 35,
+                    dialog_width - 200,
+                    30
+                )
+                
+                # Highlight if this is the selected shape
+                if shape['type'] == node.shape_type:
+                    pygame.draw.rect(self.screen, (80, 80, 100), shape_rect)
+                    pygame.draw.rect(self.screen, (200, 200, 255), shape_rect, 1)
+                
+                # Draw shape name
+                text = shape_font.render(shape['name'], True, (255, 255, 255))
+                self.screen.blit(text, (shape_rect.left + 40, shape_rect.centery - text.get_height() // 2))
+                
+                # Draw shape preview
+                preview_x = shape_rect.left + 20
+                preview_y = shape_rect.centery
+                shape['preview'](preview_x, preview_y, preview_size // 3)
+            
+            # Draw buttons
+            ok_button = pygame.Rect(dialog_x + 60, dialog_y + dialog_height - 50, 80, 30)
+            cancel_button = pygame.Rect(dialog_x + dialog_width - 140, dialog_y + dialog_height - 50, 80, 30)
+            
+            pygame.draw.rect(self.screen, (80, 120, 80), ok_button)
+            pygame.draw.rect(self.screen, (120, 80, 80), cancel_button)
+            
+            # Draw button text
+            button_font = pygame.font.Font(None, 24)
+            ok_text = button_font.render("OK", True, (255, 255, 255))
+            cancel_text = button_font.render("Cancel", True, (255, 255, 255))
+            
+            self.screen.blit(ok_text, (ok_button.centerx - ok_text.get_width() // 2, 
+                                    ok_button.centery - ok_text.get_height() // 2))
+            self.screen.blit(cancel_text, (cancel_button.centerx - cancel_text.get_width() // 2, 
+                                        cancel_button.centery - cancel_text.get_height() // 2))
+            
+            pygame.display.flip()
+            self.clock.tick(60)
+        
+        # Reset context menu after shape selection
         self.context_menu_active = False
 
     def delete_node(self, node):
@@ -1087,101 +1342,56 @@ class MultiTouchClient:
                     
         return False
             
-        # Get the two active cursors
-        cursors = [self.cursors[sid] for sid in self.active_cursors if sid in self.cursors]
-        if len(cursors) != 3:
-            return False
-            
 
-        center_x = (cursors[0].x + cursors[1].x) / 3
-        center_y = (cursors[0].y + cursors[1].y) / 3
-        max_distance = max(
-        math.sqrt((cursor.x - center_x)**2 + (cursor.y - center_y)**2)
-        for cursor in cursors
-    )
-            
-            # Check if it's on an object
-        if max_distance < 120:  # Slightly larger threshold for three fingers
-            # Check if it's on an object
-            for obj in self.objects:
-                if obj.contains_point(center_x, center_y):
-                    self.context_menu_active = True
-                    self.context_menu_position = (center_x, center_y)
-                    self.context_menu_target = obj
-                    return True
-                    
-        return False
-    
 
 
     def draw_context_menu(self):
-        """Draw the context menu for the selected object"""
-        if not self.context_menu_active or not self.context_menu_target:
+        """Draw the context menu for selected node"""
+        if not self.context_menu_active or self.context_menu_target is None:
             return
             
-        x, y = self.context_menu_position
-        
-        # Background
-        menu_width = 200
-        menu_height = 240
-        pygame.draw.rect(
-            self.screen,
-            self.theme.dark,
-            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
-            0,
-            10
-        )
-        
-        # Border
-        pygame.draw.rect(
-            self.screen,
-            self.theme.primary,
-            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
-            2,
-            10
-        )
-        
-        # Title
-        title = self.theme.heading_font.render("Node Options", True, self.theme.light)
-        self.screen.blit(
-            title, 
-            (x - title.get_width()/2, y - menu_height/2 + 20)
-        )
-        
-        # Options
-        options = [
-            ("Edit Text", lambda: self.edit_node_text(self.context_menu_target)),
-            ("Change Color", lambda: self.cycle_node_color(self.context_menu_target)),
-            ("Change Shape", lambda: self.cycle_node_shape(self.context_menu_target)),
-            ("Delete Node", lambda: self.delete_node(self.context_menu_target)),
-            ("Clear Connections", lambda: self.clear_connections(self.context_menu_target))
+        # Define menu options
+        menu_options = [
+            {"text": "Change Color", "action": lambda: self.cycle_node_color(self.context_menu_target)},
+            {"text": "Change Shape", "action": lambda: self.cycle_node_shape(self.context_menu_target)},
+            {"text": "Clear Connections", "action": lambda: self.clear_connections(self.context_menu_target)},
+            {"text": "Delete Node", "action": lambda: self.delete_node(self.context_menu_target)}
         ]
         
-        button_y = y - menu_height/2 + 70
-        for text, action in options:
-            self.theme.create_button(
-                self.screen,
-                text,
-                x - menu_width/2 + 20,
-                button_y,
-                menu_width - 40,
-                30,
-                action
-            )
-            button_y += 40
+        # Menu dimensions
+        menu_width = 200
+        menu_height = len(menu_options) * 40
+        menu_x = self.context_menu_position[0]
+        menu_y = self.context_menu_position[1]
         
-        # Close button
-        close_button = self.theme.body_font.render("×", True, self.theme.light)
-        close_rect = close_button.get_rect(
-            center=(x + menu_width/2 - 20, y - menu_height/2 + 20)
-        )
-        self.screen.blit(close_button, close_rect)
+        # Keep menu on screen
+        if menu_x + menu_width > self.width:
+            menu_x = self.width - menu_width
+        if menu_y + menu_height > self.height:
+            menu_y = self.height - menu_height
         
-        # Check if close button is clicked
-        mouse_pos = pygame.mouse.get_pos()
-        mouse_click = pygame.mouse.get_pressed()[0]
-        if close_rect.collidepoint(mouse_pos) and mouse_click:
-            self.context_menu_active = False
+        # Draw menu background
+        menu_rect = pygame.Rect(menu_x, menu_y, menu_width, menu_height)
+        pygame.draw.rect(self.screen, (50, 50, 50), menu_rect)
+        pygame.draw.rect(self.screen, (200, 200, 200), menu_rect, 2)
+        
+        # Store option rects for click detection
+        self.menu_option_rects = []
+        
+        # Draw menu options
+        for i, option in enumerate(menu_options):
+            option_rect = pygame.Rect(menu_x, menu_y + i * 40, menu_width, 40)
+            self.menu_option_rects.append((option_rect, option["action"]))
+            
+            # Highlight on hover
+            mouse_pos = pygame.mouse.get_pos()
+            if option_rect.collidepoint(mouse_pos):
+                pygame.draw.rect(self.screen, (70, 70, 70), option_rect)
+            
+            # Draw option text
+            text = self.font.render(option["text"], True, (255, 255, 255))
+            text_rect = text.get_rect(midleft=(menu_x + 10, menu_y + i * 40 + 20))
+            self.screen.blit(text, text_rect)
 
     # Implementation of context menu actions
     def edit_node_text(self, node):
@@ -1755,18 +1965,29 @@ class MultiTouchClient:
                                         button_clicked = True
                                         break  # Exit after handling one button
                                 
+                    if self.context_menu_active and hasattr(self, 'menu_option_rects'):
+                        menu_clicked = False
+                        for option_rect, action in self.menu_option_rects:
+                            if option_rect.collidepoint(mouse_pos):
+                                print(f"Menu option clicked: {option_rect}")
+                                action()  # Call the associated action
+                                menu_clicked = True
+                                self.context_menu_active = False  # Close menu after selection
+                                break
+                                
+                        if menu_clicked:
+                            continue  # Skip other click handling
+                            
+                    # Check if click is outside context menu to close it
                     if self.context_menu_active:
-                    # Check if click is outside menu to close it
-                        x, y = pygame.mouse.get_pos()
-                        menu_x, menu_y = self.context_menu_position
-                        menu_width, menu_height = 200, 240
-                        if not (menu_x - menu_width/2 <= x <= menu_x + menu_width/2 and
-                                menu_y - menu_height/2 <= y <= menu_y + menu_height/2):
+                        menu_rect = pygame.Rect(
+                            self.context_menu_position[0],
+                            self.context_menu_position[1],
+                            200,  # menu width
+                            len(self.menu_option_rects) * 40  # menu height
+                        )
+                        if not menu_rect.collidepoint(mouse_pos):
                             self.context_menu_active = False
-                    # Handle UI button clicks
-                    # for button in self.buttons:
-                    #     if button.handle_click():
-                    #         break
                 elif event.type == pygame.MOUSEMOTION:
                     # Update button hover states
                    if hasattr(self, 'buttons'):
@@ -1781,7 +2002,7 @@ class MultiTouchClient:
             # Check for multi-touch gestures
             self.check_three_finger_swipe()
             if self.check_two_finger_tap():
-                print("Two-finger tap detected - showing context menu")
+                print("thee-finger tap detected - showing context menu")
             
             self.update_continuous_gestures()
             # Update continuous gestures

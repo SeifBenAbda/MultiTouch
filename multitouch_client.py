@@ -1056,9 +1056,36 @@ class MultiTouchClient:
         print(f"TUIO server listening on port {port}")
 
     def check_two_finger_tap(self):
-        """Check if a two-finger tap has occurred"""
-        if len(self.active_cursors) != 3:
+        """Check if a three-finger tap has occurred"""
+        if len(self.active_cursors) != 3:  # Changed from 2 to 3
             return False
+            
+        # Get the three active cursors
+        cursors = [self.cursors[sid] for sid in self.active_cursors if sid in self.cursors]
+        if len(cursors) != 3:  # Changed from 2 to 3
+            return False
+            
+        # Calculate center point of the three touch points
+        center_x = sum(cursor.x for cursor in cursors) / 3  # Changed from 2 to 3
+        center_y = sum(cursor.y for cursor in cursors) / 3  # Changed from 2 to 3
+        
+        # Calculate maximum distance between any cursor and center
+        max_distance = max(
+            math.sqrt((cursor.x - center_x)**2 + (cursor.y - center_y)**2)
+            for cursor in cursors
+        )
+        
+        # If all three points are close together, it's a three-finger tap
+        if max_distance < 120:  # Slightly larger threshold for three fingers
+            # Check if it's on an object
+            for obj in self.objects:
+                if obj.contains_point(center_x, center_y):
+                    self.context_menu_active = True
+                    self.context_menu_position = (center_x, center_y)
+                    self.context_menu_target = obj
+                    return True
+                    
+        return False
             
         # Get the two active cursors
         cursors = [self.cursors[sid] for sid in self.active_cursors if sid in self.cursors]
@@ -1066,8 +1093,8 @@ class MultiTouchClient:
             return False
             
 
-        center_x = (cursors[0].x + cursors[1].x) / 4
-        center_y = (cursors[0].y + cursors[1].y) / 4
+        center_x = (cursors[0].x + cursors[1].x) / 3
+        center_y = (cursors[0].y + cursors[1].y) / 3
         max_distance = max(
         math.sqrt((cursor.x - center_x)**2 + (cursor.y - center_y)**2)
         for cursor in cursors
@@ -1753,6 +1780,8 @@ class MultiTouchClient:
                 continue
             # Check for multi-touch gestures
             self.check_three_finger_swipe()
+            if self.check_two_finger_tap():
+                print("Two-finger tap detected - showing context menu")
             
             self.update_continuous_gestures()
             # Update continuous gestures

@@ -8,6 +8,10 @@ from collections import deque
 import numpy as np
 from gesture_recognizer import ShapeRecognizer
 
+import json
+import os
+from datetime import datetime
+
 class TuioCursor:
     """Represents a TUIO cursor/touch point"""
     def __init__(self, session_id, x, y):
@@ -40,6 +44,12 @@ class DrawableObject:
         self.selected = False
         self.shape_type = shape_type  # Type of shape: circle, triangle, square, etc.
         self.points = points or []  # Points defining the shape
+        self.text = ""
+        self.border_width = 2
+        self.border_color = (255, 255, 255)
+        self.z_index = 0  # For layering
+        self.font = pygame.font.Font(None, 24)
+        self.node_id = str(int(time.time() * 1000))[-8:]  # Add a simple unique ID
         
         # Generate default points for basic shapes if not provided
         if not self.points:
@@ -199,6 +209,28 @@ class DrawableObject:
         pygame.draw.line(screen, (255, 255, 255),
                          (int(self.x), int(self.y)),
                          (int(end_x), int(end_y)), 2)
+        # Draw text if any
+        if self.text:
+            font = getattr(self, 'font', pygame.font.Font(None, 24))
+            text_surface = font.render(self.text, True, (255, 255, 255))
+            text_rect = text_surface.get_rect(center=(int(self.x), int(self.y)))
+            screen.blit(text_surface, text_rect)
+            
+        # Draw border if selected with border_width
+        if self.selected:
+            if self.shape_type == "circle":
+                pygame.draw.circle(screen, self.border_color, 
+                                (int(self.x), int(self.y)), 
+                                int(self.size + self.border_width), 
+                                self.border_width)
+            else:
+                # Calculate border points
+                # ...existing transformation code...
+                if len(transformed_points) >= 3:
+                    pygame.draw.polygon(screen, self.border_color, 
+                                    transformed_points, 
+                                    self.border_width)
+
 
 class GestureRecognizer:
     """Simple gesture recognition using path analysis"""
@@ -271,11 +303,260 @@ class GestureRecognizer:
 
         return r_squared > threshold
 
+class MindMapNode(DrawableObject):
+    """Extended drawable object with mind mapping functionality"""
+    def __init__(self, x, y, size=50, shape_type="circle", text=""):
+        super().__init__(x, y, size, shape_type)
+        self.text = text
+        self.connections = []  # List of (node, connection_style) tuples
+        self.node_id = str(int(time.time() * 1000))[-8:]  # Simple unique ID
+        
+    def draw(self, screen):
+        # First draw connections
+        for connected_node, style in self.connections:
+            if connected_node in self.connections:  # Avoid circular references
+                continue
+                
+            # Draw connection line
+            line_color = (180, 180, 180)
+            if style == "important":
+                line_color = (255, 100, 100)
+                line_width = 3
+            elif style == "related":
+                line_color = (100, 100, 255)
+                line_width = 2
+            else:
+                line_width = 1
+                
+            pygame.draw.line(
+                screen, 
+                line_color,
+                (int(self.x), int(self.y)),
+                (int(connected_node.x), int(connected_node.y)),
+                line_width
+            )
+            
+            # Draw direction arrow
+            mid_x = (self.x + connected_node.x) / 2
+            mid_y = (self.y + connected_node.y) / 2
+            
+            # Calculate arrow direction
+            dx = connected_node.x - self.x
+            dy = connected_node.y - self.y
+            angle = math.atan2(dy, dx)
+            
+            # Draw arrowhead
+            arrow_size = 10
+            pygame.draw.polygon(screen, line_color, [
+                (mid_x, mid_y),
+                (mid_x - arrow_size * math.cos(angle - 0.5), 
+                 mid_y - arrow_size * math.sin(angle - 0.5)),
+                (mid_x - arrow_size * math.cos(angle + 0.5), 
+                 mid_y - arrow_size * math.sin(angle + 0.5))
+            ])
+        
+        # Then draw the node itself
+        super().draw(screen)
+        
+        # Draw the text
+        if self.text:
+            text_font = pygame.font.Font(None, 24)
+            text_surface = text_font.render(self.text, True, (0, 0, 0))
+            text_rect = text_surface.get_rect(center=(int(self.x), int(self.y)))
+            screen.blit(text_surface, text_rect)
+            
+    def connect_to(self, other_node, style="normal"):
+        """Create a connection between this node and another node"""
+        if other_node not in [conn[0] for conn in self.connections]:
+            self.connections.append((other_node, style))
+            return True
+        return False
+        
+    def disconnect_from(self, other_node):
+        """Remove connection to another node"""
+        for i, (node, _) in enumerate(self.connections):
+            if node == other_node:
+                del self.connections[i]
+                return True
+        return False
+    
+class MindMapTheme:
+    """Theme manager for the mind mapping application"""
+    def __init__(self):
+        # Color palette
+        self.background = (30, 40, 50)  # Dark blue-gray
+        self.primary = (41, 128, 185)   # Blue
+        self.secondary = (46, 204, 113) # Green
+        self.accent = (241, 196, 15)    # Yellow
+        self.light = (236, 240, 241)    # Light gray
+        self.dark = (52, 73, 94)        # Dark blue-gray
+        
+        # Node colors based on type
+        self.node_colors = {
+            "main": (231, 76, 60),     # Red for main ideas
+            "sub": (52, 152, 219),     # Blue for sub-ideas
+            "detail": (46, 204, 113),  # Green for details
+            "question": (155, 89, 182) # Purple for questions
+        }
+        
+        # Initialize fonts
+        self.title_font = pygame.font.Font(None, 48)
+        self.heading_font = pygame.font.Font(None, 36)
+        self.body_font = pygame.font.Font(None, 24)
+        self.small_font = pygame.font.Font(None, 18)
+        
+    def draw_logo(self, screen, x, y, size=100):
+        """Draw the application logo"""
+        # Draw a stylized "M" for Mind Map
+        points = [
+            (x - size/2, y + size/2),  # Bottom left
+            (x - size/4, y - size/2),  # Top left
+            (x, y),                    # Middle
+            (x + size/4, y - size/2),  # Top right
+            (x + size/2, y + size/2)   # Bottom right
+        ]
+        
+        # Draw outer shape
+        pygame.draw.polygon(screen, self.primary, points, 0)
+        
+        # Draw inner highlight
+        inner_points = []
+        for px, py in points:
+            inner_points.append((
+                px * 0.8 + x * 0.2, 
+                py * 0.8 + y * 0.2
+            ))
+        pygame.draw.polygon(screen, self.accent, inner_points, 0)
+        
+        # Draw text
+        text = self.heading_font.render("MindTouch", True, self.light)
+        screen.blit(text, (x - text.get_width()/2, y + size/2 + 10))
+        
+    def create_button(self, screen, text, x, y, width=200, height=50, action=None, active=True):
+        """Create a themed button"""
+        color = self.primary if active else self.dark
+        hover_color = self.secondary if active else self.dark
+        
+        mouse_pos = pygame.mouse.get_pos()
+        mouse_click = pygame.mouse.get_pressed()[0]
+        
+        # Check for hover
+        if x <= mouse_pos[0] <= x + width and y <= mouse_pos[1] <= y + height:
+            pygame.draw.rect(screen, hover_color, (x, y, width, height), 0, 5)
+            if mouse_click and action and active:
+                action()
+        else:
+            pygame.draw.rect(screen, color, (x, y, width, height), 0, 5)
+            
+        # Button text
+        text_surf = self.body_font.render(text, True, self.light)
+        text_rect = text_surf.get_rect(center=(x + width/2, y + height/2))
+        screen.blit(text_surf, text_rect)
+        
+    def draw_welcome_screen(self, screen, start_action=None):
+        """Draw welcome screen with logo and options"""
+        screen.fill(self.background)
+        
+        width, height = screen.get_size()
+        
+        # Draw logo
+        self.draw_logo(screen, width/2, height/4, 150)
+        
+        # Title
+        title = self.title_font.render("Interactive Mind Mapping", True, self.light)
+        screen.blit(title, (width/2 - title.get_width()/2, height/2 - 50))
+        
+        # Subtitle
+        subtitle = self.heading_font.render("Create, Connect, Collaborate", True, self.accent)
+        screen.blit(subtitle, (width/2 - subtitle.get_width()/2, height/2))
+        
+        # Instructions
+        instructions = [
+            "• Draw shapes to create nodes",
+            "• Connect ideas with long-press + drag",
+            "• Two-finger tap for node options",
+            "• Pinch to zoom, rotate with two fingers",
+            "• Press 'E' to enter edit mode, 'Q' to exit"
+        ]
+        
+        y_offset = height/2 + 80
+        for line in instructions:
+            text = self.body_font.render(line, True, self.light)
+            screen.blit(text, (width/2 - text.get_width()/2, y_offset))
+            y_offset += 35
+            
+        # Start button - now with the action parameter
+        button_width = 200
+        button_height = 60
+        self.create_button(
+            screen, 
+            "Start Mapping", 
+            width/2 - button_width/2, 
+            height - 150,
+            button_width,
+            button_height,
+            start_action  # Pass the action function
+        )
+
+# Add this class before your MultiTouchClient class
+
+class Button:
+    def __init__(self, x, y, width, height, text, action, color=(100, 100, 100)):
+        self.rect = pygame.Rect(x, y, width, height)
+        self.text = text
+        self.action = action
+        self.color = color
+        self.hover = False
+        
+    def draw(self, screen, font):
+        # Draw button background
+        color = (120, 120, 120) if self.hover else self.color
+        pygame.draw.rect(screen, color, self.rect)
+        pygame.draw.rect(screen, (200, 200, 200), self.rect, 2)
+        
+        # Draw text
+        text_surf = font.render(self.text, True, (255, 255, 255))
+        text_rect = text_surf.get_rect(center=self.rect.center)
+        screen.blit(text_surf, text_rect)
+        
+    def check_hover(self, pos):
+        self.hover = self.rect.collidepoint(pos)
+        return self.hover
+        
+    def handle_click(self):
+        if self.hover:
+            self.action()
+            return True
+        return False
+    
 class MultiTouchClient:
     """Main Multi-Touch Client Application"""
 
     def __init__(self, width=1024, height=768, port=3333):
         pygame.init()
+
+        self.tap_positions = {}  # session_id -> (x, y, time)
+        self.context_menu_active = False
+        self.context_menu_position = (0, 0)
+        self.context_menu_target = None
+
+        self.connection_source = None
+        self.connection_start_time = 0
+        self.connection_in_progress = False
+        self.long_press_threshold = 2  # seconds
+        self.connection_style = "normal"  # Default connection style
+           # Theme
+        self.theme = MindMapTheme()
+        self.show_welcome = True
+        self.mapping_started = False
+
+        self.grid_size = 20
+        self.snap_to_grid = False
+        self.show_grid = False
+
+        self.history = []
+        self.redo_stack = []
+        self.max_history = 20
 
         self.width = width
         self.height = height
@@ -291,11 +572,12 @@ class MultiTouchClient:
 
         # Objects to manipulate
         self.objects = [
-            DrawableObject(200, 200, 60),
-            DrawableObject(400, 300, 80),
-            DrawableObject(600, 400, 70),
-            DrawableObject(800, 200, 90)
+            MindMapNode(200, 200, 60, "circle", "Main Idea"),
+            MindMapNode(400, 300, 80, "triangle", "Concept"),
+            MindMapNode(600, 400, 70, "rectangle", "Detail"),
+            MindMapNode(800, 200, 90, "star", "Question")
         ]
+        
 
         # Interaction state
         self.selected_objects = {}  # cursor_id -> object
@@ -321,6 +603,417 @@ class MultiTouchClient:
         # Font for UI
         self.font = pygame.font.Font(None, 36)
 
+    def setup_ui(self):
+        button_width = 120
+        button_height = 40
+        button_margin = 10
+        start_y = self.height - 50
+        
+        self.buttons = [
+            Button(10, start_y, button_width, button_height, 
+                "Save", lambda: self.save_project()),
+            Button(10 + button_width + button_margin, start_y, button_width, button_height,
+                "Load", self.show_load_dialog),
+            Button(10 + (button_width + button_margin) * 2, start_y, button_width, button_height,
+                "Export", lambda: self.export_to_image()),
+        ]
+        
+    def toggle_grid(self):
+        self.show_grid = not self.show_grid
+        self.buttons[3].text = "Grid: " + ("On" if self.show_grid else "Off")
+        
+
+    def show_load_dialog(self):
+        # Simple implementation - could be enhanced with a proper file browser
+        print("Available projects:")
+        projects = os.listdir("saved_projects")
+        for i, project in enumerate(projects):
+            print(f"{i+1}: {project}")
+        
+        # In a real application, you'd have a UI for this
+        # For now, we'll just print instructions to the console
+        print("Enter project number in console to load")
+
+    def export_to_image(self, filename=None):
+        if not filename:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"canvas_{timestamp}.png"
+        
+        # Create export directory if it doesn't exist
+        os.makedirs("exports", exist_ok=True)
+        
+        # Create a clean surface for export (without UI elements)
+        export_surface = pygame.Surface((self.width, self.height))
+        export_surface.fill((30, 30, 30))  # Background color
+        
+        # Draw only objects, no UI
+        for obj in sorted(self.objects, key=lambda x: x.z_index):
+            obj.draw(export_surface)
+        
+        # Save to file
+        pygame.image.save(export_surface, f"exports/{filename}")
+        print(f"Canvas exported as {filename}")
+        return filename
+
+    # Add to MultiTouchClient class
+    def save_project(self, filename=None):
+        if not filename:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"project_{timestamp}.json"
+        
+        # Create save directory if it doesn't exist
+        os.makedirs("saved_projects", exist_ok=True)
+        
+        # Serialize objects
+        project_data = []
+        for obj in self.objects:
+            obj_data = {
+                "x": obj.x,
+                "y": obj.y,
+                "size": obj.size,
+                "shape_type": obj.shape_type,
+                "color": obj.color,
+                "rotation": obj.rotation,
+                "text": obj.text if hasattr(obj, "text") else "",
+                "z_index": obj.z_index if hasattr(obj, "z_index") else 0
+            }
+            project_data.append(obj_data)
+        
+        # Save to file
+        with open(f"saved_projects/{filename}", 'w') as f:
+            json.dump(project_data, f)
+        
+        print(f"Project saved as {filename}")
+        return filename
+
+    def load_project(self, filename):
+        try:
+            with open(f"saved_projects/{filename}", 'r') as f:
+                project_data = json.load(f)
+            
+            # Clear current objects
+            self.objects.clear()
+            
+            # Create objects from saved data
+            for obj_data in project_data:
+                new_obj = DrawableObject(
+                    obj_data["x"], 
+                    obj_data["y"], 
+                    obj_data["size"], 
+                    obj_data["shape_type"]
+                )
+                new_obj.color = tuple(obj_data["color"])
+                new_obj.rotation = obj_data["rotation"]
+                if "text" in obj_data:
+                    new_obj.text = obj_data["text"]
+                if "z_index" in obj_data:
+                    new_obj.z_index = obj_data["z_index"]
+                
+                self.objects.append(new_obj)
+            
+            print(f"Project {filename} loaded successfully")
+            return True
+        except Exception as e:
+            print(f"Error loading project: {e}")
+            return False
+
+    def check_for_long_press(self):
+        current_time = time.time()
+        for session_id, cursor in self.cursors.items():
+            # Check if cursor is relatively stationary
+            if session_id in self.selected_objects:
+                obj = self.selected_objects[session_id]
+                if isinstance(obj, MindMapNode):  # Ensure we're dealing with a mind map node
+                    if not hasattr(cursor, 'press_start_time'):
+                        cursor.press_start_time = current_time
+                        
+                    # If finger hasn't moved much and we've exceeded threshold
+                    if (current_time - cursor.press_start_time > self.long_press_threshold and 
+                        abs(cursor.x_vel) < 0.01 and abs(cursor.y_vel) < 0.01):
+                        
+                        # Visual feedback
+                        print(f"Long press detected on node {obj.node_id}")
+                        
+                        # Start connection
+                        self.connection_source = obj
+                        self.connection_in_progress = True
+                        self.connection_start_time = current_time
+                        
+                        # Reset to prevent multiple triggers
+                        cursor.press_start_time = 0
+                else:
+                    print("Selected object is not a MindMapNode - can't start connection")
+
+    def check_three_finger_swipe(self):
+        """Detect three-finger swipe gestures for undo/redo"""
+        # Count active cursors that have been moving (not just taps)
+        moving_cursors = []
+        
+        for sid in self.active_cursors:
+            if sid in self.cursors:
+                cursor = self.cursors[sid]
+                if len(cursor.path) >= 10:  # Need some significant movement
+                    moving_cursors.append(cursor)
+        
+        # We need exactly three moving cursors
+        if len(moving_cursors) != 3:
+            return False
+            
+        # Calculate average direction of movement for each cursor
+        directions = []
+        for cursor in moving_cursors:
+            path = list(cursor.path)
+            start_x, start_y = path[0]
+            end_x, end_y = path[-1]
+            dx = end_x - start_x
+            dy = end_y - start_y
+            
+            # Only consider significant horizontal movements
+            if abs(dx) > 100 and abs(dx) > abs(dy) * 2:  # Primarily horizontal movement
+                directions.append("right" if dx > 0 else "left")
+                
+        # If we have 3 directions and they're all the same
+        if len(directions) == 3 and all(d == directions[0] for d in directions):
+            if directions[0] == "left":
+                return self.undo()
+            elif directions[0] == "right":
+                return self.redo()
+                
+        return False
+
+    def record_state(self):
+        """Save current state for undo"""
+        # Simple serialization of current state
+        state = []
+        for obj in self.objects:
+            obj_data = {
+                "x": obj.x,
+                "y": obj.y,
+                "size": obj.size,
+                "shape_type": obj.shape_type,
+                "color": obj.color,
+                "rotation": obj.rotation,
+                "text": getattr(obj, "text", ""),
+                "z_index": getattr(obj, "z_index", 0)
+            }
+            state.append(obj_data)
+        
+        self.history.append(state)
+        if len(self.history) > self.max_history:
+            self.history.pop(0)
+        self.redo_stack.clear()  # Clear redo stack when new action is performed
+
+    def undo(self):
+        if not self.history:
+            print("Nothing to undo")
+            return False
+        
+        # Save current state for redo
+        current_state = []
+        for obj in self.objects:
+            obj_data = {
+                "x": obj.x,
+                "y": obj.y,
+                "size": obj.size,
+                "shape_type": obj.shape_type,
+                "color": obj.color,
+                "rotation": obj.rotation,
+                "text": getattr(obj, "text", ""),
+                "z_index": getattr(obj, "z_index", 0)
+            }
+            current_state.append(obj_data)
+        self.redo_stack.append(current_state)
+        
+        # Restore previous state
+        previous_state = self.history.pop()
+        self.objects.clear()
+        
+        for obj_data in previous_state:
+            new_obj = DrawableObject(
+                obj_data["x"], 
+                obj_data["y"], 
+                obj_data["size"], 
+                obj_data["shape_type"]
+            )
+            new_obj.color = obj_data["color"]
+            new_obj.rotation = obj_data["rotation"]
+            if "text" in obj_data:
+                new_obj.text = obj_data["text"]
+            if "z_index" in obj_data:
+                new_obj.z_index = obj_data["z_index"]
+            self.objects.append(new_obj)
+            
+        print("Undo successful")
+        return True
+
+    
+    def show_object_properties(self, obj):
+        """Show dialog to edit object properties"""
+        # In a real application, this would be a UI dialog
+        # For now, we'll just print to console and modify a property
+        print(f"Object properties: {obj.shape_type}, size: {obj.size}")
+        
+        # Simulate changing a property (in a real app, this would be from the UI)
+        new_color = (
+            (obj.color[0] + 50) % 255,
+            (obj.color[1] + 100) % 255,
+            (obj.color[2] + 150) % 255
+        )
+        obj.color = new_color
+        print(f"Changed color to {new_color}")
+
+    def redo(self):
+        if not self.redo_stack:
+            print("Nothing to redo")
+            return False
+            
+        # Save current state for undo
+        current_state = []
+        for obj in self.objects:
+            obj_data = {
+                "x": obj.x,
+                "y": obj.y,
+                "size": obj.size,
+                "shape_type": obj.shape_type,
+                "color": obj.color,
+                "rotation": obj.rotation,
+                "text": getattr(obj, "text", ""),
+                "z_index": getattr(obj, "z_index", 0)
+            }
+            current_state.append(obj_data)
+        self.history.append(current_state)
+        
+        # Restore redo state
+        redo_state = self.redo_stack.pop()
+        self.objects.clear()
+        
+        for obj_data in redo_state:
+            new_obj = DrawableObject(
+                obj_data["x"], 
+                obj_data["y"], 
+                obj_data["size"], 
+                obj_data["shape_type"]
+            )
+            new_obj.color = obj_data["color"]
+            new_obj.rotation = obj_data["rotation"]
+            if "text" in obj_data:
+                new_obj.text = obj_data["text"]
+            if "z_index" in obj_data:
+                new_obj.z_index = obj_data["z_index"]
+            self.objects.append(new_obj)
+            
+        print("Redo successful")
+        return True
+
+    def draw_context_menu(self):
+        """Draw the context menu for the selected object"""
+        if not self.context_menu_active or not self.context_menu_target:
+            return
+            
+        x, y = self.context_menu_position
+        
+        # Background
+        menu_width = 200
+        menu_height = 240
+        pygame.draw.rect(
+            self.screen,
+            self.theme.dark,
+            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
+            0,
+            10
+        )
+        
+        # Border
+        pygame.draw.rect(
+            self.screen,
+            self.theme.primary,
+            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
+            2,
+            10
+        )
+        
+        # Title
+        title = self.theme.heading_font.render("Node Options", True, self.theme.light)
+        self.screen.blit(
+            title, 
+            (x - title.get_width()/2, y - menu_height/2 + 20)
+        )
+        
+        # Options
+        options = [
+            ("Edit Text", lambda: self.edit_node_text(self.context_menu_target)),
+            ("Change Color", lambda: self.cycle_node_color(self.context_menu_target)),
+            ("Change Shape", lambda: self.cycle_node_shape(self.context_menu_target)),
+            ("Delete Node", lambda: self.delete_node(self.context_menu_target)),
+            ("Clear Connections", lambda: self.clear_connections(self.context_menu_target))
+        ]
+        
+        button_y = y - menu_height/2 + 70
+        for text, action in options:
+            self.theme.create_button(
+                self.screen,
+                text,
+                x - menu_width/2 + 20,
+                button_y,
+                menu_width - 40,
+                30,
+                action
+            )
+            button_y += 40
+        
+        # Close button
+        close_button = self.theme.body_font.render("×", True, self.theme.light)
+        close_rect = close_button.get_rect(
+            center=(x + menu_width/2 - 20, y - menu_height/2 + 20)
+        )
+        self.screen.blit(close_button, close_rect)
+        
+        # Check if close button is clicked
+        mouse_pos = pygame.mouse.get_pos()
+        mouse_click = pygame.mouse.get_pressed()[0]
+        if close_rect.collidepoint(mouse_pos) and mouse_click:
+            self.context_menu_active = False
+
+    def edit_node_text(self, node):
+        """Open a text input for the node"""
+        # This would ideally use a proper text input library
+        # For simplicity, we'll just set some sample text
+        node.text = "Sample Text"  # In a real app, this would open a text input dialog
+        self.context_menu_active = False
+
+    def cycle_node_color(self, node):
+        """Change the node color"""
+        colors = list(self.theme.node_colors.values())
+        if node.color in colors:
+            idx = colors.index(node.color)
+            node.color = colors[(idx + 1) % len(colors)]
+        else:
+            node.color = colors[0]
+        self.context_menu_active = False
+
+    def cycle_node_shape(self, node):
+        """Change the node shape"""
+        shapes = ["circle", "triangle", "square", "rectangle", "pentagon", "hexagon", "star"]
+        if node.shape_type in shapes:
+            idx = shapes.index(node.shape_type)
+            node.shape_type = shapes[(idx + 1) % len(shapes)]
+            node.generate_shape_points()
+        else:
+            node.shape_type = "circle"
+            node.generate_shape_points()
+        self.context_menu_active = False
+
+    def delete_node(self, node):
+        """Delete the node"""
+        if node in self.objects:
+            self.objects.remove(node)
+        self.context_menu_active = False
+
+    def clear_connections(self, node):
+        """Clear all connections from this node"""
+        node.connections.clear()
+        self.context_menu_active = False
+
     def setup_tuio_server(self, port):
         """Setup TUIO OSC server"""
         self.dispatcher = dispatcher.Dispatcher()
@@ -330,6 +1023,148 @@ class MultiTouchClient:
         self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.server_thread.start()
         print(f"TUIO server listening on port {port}")
+
+    def check_two_finger_tap(self):
+        """Check if a two-finger tap has occurred"""
+        if len(self.active_cursors) != 3:
+            return False
+            
+        # Get the two active cursors
+        cursors = [self.cursors[sid] for sid in self.active_cursors if sid in self.cursors]
+        if len(cursors) != 3:
+            return False
+            
+
+        center_x = (cursors[0].x + cursors[1].x) / 4
+        center_y = (cursors[0].y + cursors[1].y) / 4
+        max_distance = max(
+        math.sqrt((cursor.x - center_x)**2 + (cursor.y - center_y)**2)
+        for cursor in cursors
+    )
+            
+            # Check if it's on an object
+        if max_distance < 120:  # Slightly larger threshold for three fingers
+            # Check if it's on an object
+            for obj in self.objects:
+                if obj.contains_point(center_x, center_y):
+                    self.context_menu_active = True
+                    self.context_menu_position = (center_x, center_y)
+                    self.context_menu_target = obj
+                    return True
+                    
+        return False
+    
+
+
+    def draw_context_menu(self):
+        """Draw the context menu for the selected object"""
+        if not self.context_menu_active or not self.context_menu_target:
+            return
+            
+        x, y = self.context_menu_position
+        
+        # Background
+        menu_width = 200
+        menu_height = 240
+        pygame.draw.rect(
+            self.screen,
+            self.theme.dark,
+            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
+            0,
+            10
+        )
+        
+        # Border
+        pygame.draw.rect(
+            self.screen,
+            self.theme.primary,
+            (x - menu_width/2, y - menu_height/2, menu_width, menu_height),
+            2,
+            10
+        )
+        
+        # Title
+        title = self.theme.heading_font.render("Node Options", True, self.theme.light)
+        self.screen.blit(
+            title, 
+            (x - title.get_width()/2, y - menu_height/2 + 20)
+        )
+        
+        # Options
+        options = [
+            ("Edit Text", lambda: self.edit_node_text(self.context_menu_target)),
+            ("Change Color", lambda: self.cycle_node_color(self.context_menu_target)),
+            ("Change Shape", lambda: self.cycle_node_shape(self.context_menu_target)),
+            ("Delete Node", lambda: self.delete_node(self.context_menu_target)),
+            ("Clear Connections", lambda: self.clear_connections(self.context_menu_target))
+        ]
+        
+        button_y = y - menu_height/2 + 70
+        for text, action in options:
+            self.theme.create_button(
+                self.screen,
+                text,
+                x - menu_width/2 + 20,
+                button_y,
+                menu_width - 40,
+                30,
+                action
+            )
+            button_y += 40
+        
+        # Close button
+        close_button = self.theme.body_font.render("×", True, self.theme.light)
+        close_rect = close_button.get_rect(
+            center=(x + menu_width/2 - 20, y - menu_height/2 + 20)
+        )
+        self.screen.blit(close_button, close_rect)
+        
+        # Check if close button is clicked
+        mouse_pos = pygame.mouse.get_pos()
+        mouse_click = pygame.mouse.get_pressed()[0]
+        if close_rect.collidepoint(mouse_pos) and mouse_click:
+            self.context_menu_active = False
+
+    # Implementation of context menu actions
+    def edit_node_text(self, node):
+        """Open a text input for the node"""
+        # This would ideally use a proper text input library
+        # For simplicity, we'll just set some sample text
+        node.text = "Sample Text"  # In a real app, this would open a text input dialog
+        self.context_menu_active = False
+
+    def cycle_node_color(self, node):
+        """Change the node color"""
+        colors = list(self.theme.node_colors.values())
+        if node.color in colors:
+            idx = colors.index(node.color)
+            node.color = colors[(idx + 1) % len(colors)]
+        else:
+            node.color = colors[0]
+        self.context_menu_active = False
+
+    def cycle_node_shape(self, node):
+        """Change the node shape"""
+        shapes = ["circle", "triangle", "square", "rectangle", "pentagon", "hexagon", "star"]
+        if node.shape_type in shapes:
+            idx = shapes.index(node.shape_type)
+            node.shape_type = shapes[(idx + 1) % len(shapes)]
+            node.generate_shape_points()
+        else:
+            node.shape_type = "circle"
+            node.generate_shape_points()
+        self.context_menu_active = False
+
+    def delete_node(self, node):
+        """Delete the node"""
+        if node in self.objects:
+            self.objects.remove(node)
+        self.context_menu_active = False
+
+    def clear_connections(self, node):
+        """Clear all connections from this node"""
+        node.connections.clear()
+        self.context_menu_active = False
 
     def tuio_callback(self, unused_addr, *args):
         """Handle TUIO messages"""
@@ -381,6 +1216,8 @@ class MultiTouchClient:
     def remove_tuio_cursor(self, cursor):
         """Handle cursor removal (touch up)"""
         print(f"Touch up: ID {cursor.session_id}")
+        if hasattr(self, 'objects') and self.objects:
+            self.record_state()
 
         # Check for discrete gestures
         self.check_discrete_gestures(cursor)
@@ -442,9 +1279,10 @@ class MultiTouchClient:
     def handle_shape_gesture(self, shape_name, x, y):
         """Handle recognized shape gestures"""
         # Create a new object with shape-specific properties
+        self.record_state()
         if shape_name in ["triangle", "square", "rectangle", "pentagon", "hexagon", "circle", "star", "arrow"]:
             # Create new object with recognized shape
-            new_obj = DrawableObject(x, y, 50, shape_type=shape_name)
+            new_obj = MindMapNode(x, y, 50, shape_type=shape_name)
             
             # Customize object color based on shape
             if shape_name == "triangle":
@@ -472,7 +1310,7 @@ class MultiTouchClient:
     
     def handle_circle_gesture(self, x, y):
         """Handle circle gesture - create new circle object"""
-        new_obj = DrawableObject(x, y, 50, shape_type="circle")
+        new_obj = MindMapNode(x, y, 50, shape_type="circle")
         new_obj.color = (255, 200, 100)  # Different color for gesture-created objects
         self.objects.append(new_obj)
         print("Created new circle object")
@@ -498,7 +1336,38 @@ class MultiTouchClient:
         
         if not active_cursor_list:
             return
-            
+        
+        for cursor in active_cursor_list:
+            # Only check stationary cursors
+            if abs(cursor.x_vel) < 0.05 and abs(cursor.y_vel) < 0.05:
+                # Check if cursor has been down long enough
+                if cursor.session_id not in self.selected_objects:
+                    press_duration = time.time() - cursor.start_time
+                    if press_duration > self.long_press_threshold and not self.connection_in_progress:
+                        # Find if cursor is over a node
+                        for obj in self.objects:
+                            if obj.contains_point(cursor.x, cursor.y):
+                                self.connection_source = obj
+                                self.connection_start_time = time.time()
+                                self.connection_in_progress = True
+                                print(f"Connection started from node {obj.node_id}")
+                                break
+                elif self.connection_in_progress and self.connection_source:
+                    # Connection is being dragged
+                    target_obj = None
+                    for obj in self.objects:
+                        if obj.contains_point(cursor.x, cursor.y) and obj != self.connection_source:
+                            target_obj = obj
+                            break
+                    
+                    # If released over another node, create connection
+                    if cursor.session_id in self.selected_objects and target_obj:
+                        self.connection_source.connect_to(target_obj, self.connection_style)
+                        print(f"Connection created from {self.connection_source.node_id} to {target_obj.node_id}")
+                        self.connection_in_progress = False
+                        self.connection_source = None
+    
+
         # Check if any cursor is selecting an object
         selected_obj = None
         for cursor_id in self.selected_objects:
@@ -599,8 +1468,16 @@ class MultiTouchClient:
             mode_text = self.font.render("EDIT MODE ACTIVE", True, (0, 255, 0))
             self.screen.blit(mode_text, (self.width - 350, 50))
 
+    def start_mapping(self):
+        """Called when the Start Mapping button is clicked"""
+        self.show_welcome = False
+        self.mapping_started = True
+        print("Mind mapping started!")
+
     def draw_cursors(self):
         """Draw current touch points and their paths"""
+        
+
         for cursor in self.cursors.values():
             # Draw cursor position
             pygame.draw.circle(self.screen, (255, 0, 0),
@@ -616,13 +1493,157 @@ class MultiTouchClient:
                 if len(path_points) > 1:
                     pygame.draw.lines(self.screen, (100, 100, 255), False, path_points, 2)
 
+        if self.connection_in_progress and self.connection_source:
+            for cursor in self.cursors.values():
+                # Draw from source node to current cursor position
+                pygame.draw.line(
+                    self.screen,
+                    (200, 200, 200),
+                    (int(self.connection_source.x), int(self.connection_source.y)),
+                    (int(cursor.x), int(cursor.y)),
+                    2
+                )
+                
+                # Draw arrow indicating direction
+                mid_x = (self.connection_source.x + cursor.x) / 2
+                mid_y = (self.connection_source.y + cursor.y) / 2
+                
+                dx = cursor.x - self.connection_source.x
+                dy = cursor.y - self.connection_source.y
+                angle = math.atan2(dy, dx)
+                
+                arrow_size = 10
+                pygame.draw.polygon(self.screen, (200, 200, 200), [
+                    (mid_x, mid_y),
+                    (mid_x - arrow_size * math.cos(angle - 0.5), 
+                    mid_y - arrow_size * math.sin(angle - 0.5)),
+                    (mid_x - arrow_size * math.cos(angle + 0.5), 
+                    mid_y - arrow_size * math.sin(angle + 0.5))
+                ])
+
+    def draw_grid(self):
+        """Draw a grid pattern on the background"""
+        grid_size = 40
+        for x in range(0, self.width, grid_size):
+            pygame.draw.line(
+                self.screen, 
+                (50, 60, 70), 
+                (x, 0), 
+                (x, self.height), 
+                1
+            )
+        for y in range(0, self.height, grid_size):
+            pygame.draw.line(
+                self.screen, 
+                (50, 60, 70), 
+                (0, y), 
+                (self.width, y), 
+                1
+            )
+
+    def save_mind_map(self):
+        """Save the current mind map to a file"""   
+        try:
+            # Create a data structure for the mind map
+            mind_map_data = {
+                "nodes": [],
+                "connections": []
+            }
+            
+            # Save nodes
+            for obj in self.objects:
+                if isinstance(obj, MindMapNode):
+                    node_data = {
+                        "id": obj.node_id,
+                        "x": obj.x,
+                        "y": obj.y,
+                        "size": obj.size,
+                        "shape": obj.shape_type,
+                        "color": obj.color,
+                        "text": obj.text,
+                        "rotation": obj.rotation
+                    }
+                    mind_map_data["nodes"].append(node_data)
+                    
+                    # Save connections
+                    for connected_node, style in obj.connections:
+                        if connected_node in self.objects:
+                            connection = {
+                                "source": obj.node_id,
+                                "target": connected_node.node_id,
+                                "style": style
+                            }
+                            mind_map_data["connections"].append(connection)
+            
+            # Save to file
+            filename = f"mindmap_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+            with open(filename, "w") as f:
+                json.dump(mind_map_data, f, indent=2)
+                
+            print(f"Mind map saved to {filename}")
+            
+        except Exception as e:
+            print(f"Error saving mind map: {e}")
+
+    def load_mind_map(self):
+        """Load a mind map from a file"""
+        try:
+            # For demo purposes, load the last saved mind map
+            files = [f for f in os.listdir('.') if f.startswith('mindmap_') and f.endswith('.json')]
+            if not files:
+                print("No mind map files found")
+                return
+                
+            filename = max(files)  # Get the most recent file
+            
+            with open(filename, "r") as f:
+                mind_map_data = json.load(f)
+                
+            # Clear current objects
+            self.objects.clear()
+            
+            # Create nodes
+            node_map = {}  # Map node IDs to objects
+            for node_data in mind_map_data["nodes"]:
+                node = MindMapNode(
+                    node_data["x"],
+                    node_data["y"],
+                    node_data["size"],
+                    node_data["shape"],
+                    node_data["text"]
+                )
+                node.node_id = node_data["id"]
+                node.color = tuple(node_data["color"])
+                node.rotation = node_data["rotation"]
+                
+                self.objects.append(node)
+                node_map[node.node_id] = node
+                
+            # Create connections
+            for conn in mind_map_data["connections"]:
+                if conn["source"] in node_map and conn["target"] in node_map:
+                    source = node_map[conn["source"]]
+                    target = node_map[conn["target"]]
+                    source.connect_to(target, conn["style"])
+                    
+            print(f"Mind map loaded from {filename}")
+            
+        except Exception as e:
+            print(f"Error loading mind map: {e}")
+
+    # Update the run method to include new UI elements and functions
     def run(self):
         """Main application loop"""
-        print("Multi-Touch Client started. Use your TUIO tracker to interact!")
+        print("Enhanced Multi-Touch Client started!")
         print("Press 'E' to enable edit mode, 'Q' to disable edit mode")
-
+        print("Press 'S' to save, 'L' to load, 'G' to toggle grid")
+        
+        # Setup UI components
+        self.setup_ui()
+        
         while self.running:
             # Handle pygame events
+            self.check_for_long_press()
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     self.running = False
@@ -630,33 +1651,86 @@ class MultiTouchClient:
                     if event.key == pygame.K_ESCAPE:
                         self.running = False
                     elif event.key == pygame.K_c:
-                        # Clear all objects
+                        self.record_state()  # Record before clearing
                         self.objects.clear()
                         print("All objects cleared")
                     elif event.key == pygame.K_e:
-                        # Enable edit mode
                         self.edit_mode = True
                         print("Edit mode activated: Shape creation and deletion enabled")
                     elif event.key == pygame.K_q:
-                        # Disable edit mode
                         self.edit_mode = False
                         print("Edit mode deactivated")
+                    elif event.key == pygame.K_s:
+                        self.save_project()
+                        self.save_mind_map()
+                    elif event.key == pygame.K_l:
+                        self.show_load_dialog()
+                        self.load_mind_map()
+                    elif event.key == pygame.K_g:
+                        self.toggle_grid()
+                    elif event.key == pygame.K_RETURN:
+                    # Start the application from welcome screen
+                        if self.show_welcome:
+                            self.show_welcome = False
+                    elif event.key == pygame.K_z and pygame.key.get_mods() & pygame.KMOD_CTRL:
+                        self.undo()
+                    elif event.key == pygame.K_y and pygame.key.get_mods() & pygame.KMOD_CTRL:
+                        self.redo()
+                elif event.type == pygame.MOUSEBUTTONDOWN:
+                    if self.context_menu_active:
+                    # Check if click is outside menu to close it
+                        x, y = pygame.mouse.get_pos()
+                        menu_x, menu_y = self.context_menu_position
+                        menu_width, menu_height = 200, 240
+                        if not (menu_x - menu_width/2 <= x <= menu_x + menu_width/2 and
+                                menu_y - menu_height/2 <= y <= menu_y + menu_height/2):
+                            self.context_menu_active = False
+                    # Handle UI button clicks
+                    for button in self.buttons:
+                        if button.handle_click():
+                            break
+                elif event.type == pygame.MOUSEMOTION:
+                    # Update button hover states
+                    for button in self.buttons:
+                        button.check_hover(event.pos)
 
-            # Update continuous gestures
+            if self.show_welcome:
+                self.theme.draw_welcome_screen(self.screen, self.start_mapping)  # Pass the callback
+                pygame.display.flip()
+                self.clock.tick(60)
+                continue
+            # Check for multi-touch gestures
+            self.check_three_finger_swipe()
+            
             self.update_continuous_gestures()
+            # Update continuous gestures
+            
 
             # Clear screen
-            self.screen.fill((30, 30, 30))
+            self.screen.fill(self.theme.background)
 
-            # Draw objects
             for obj in self.objects:
+                obj.draw(self.screen)
+
+            # Draw grid if enabled
+            self.draw_grid()
+                
+            # Draw objects (sorted by z-index)
+            for obj in sorted(self.objects, key=lambda x: getattr(x, 'z_index', 0)):
                 obj.draw(self.screen)
 
             # Draw touch cursors and paths
             self.draw_cursors()
 
+            if self.context_menu_active:
+                self.draw_context_menu()
+
             # Draw UI
             self.draw_ui()
+            
+            # Draw buttons
+            for button in self.buttons:
+                button.draw(self.screen, self.font)
 
             # Update display
             pygame.display.flip()
@@ -665,6 +1739,8 @@ class MultiTouchClient:
         # Cleanup
         self.server.shutdown()
         pygame.quit()
+        
+
 
 if __name__ == "__main__":
     # Create and run the multi-touch client

@@ -1,93 +1,116 @@
-# mutiltouch
+# Project Overview
+The application demonstrates advanced multi-touch interaction techniques and provides a practical tool for creating and organizing ideas visually.
+
+-   Multi-touch tracking using computer vision
+-   TUIO protocol for touch communication
+-   Gesture recognition using the $1 algorithm
+-   Interactive mind mapping with nodes and connections
+-   Real-time manipulation of objects (translation, scaling, rotation)
+
+# Requirements & Features
+
+Requirements & Features
+Praktikum Requirements Met
+4.0 Grade (Minimum Requirements)
+✅ Functional Multi-Touch Tracker: Computer vision-based blob tracking with stable ID assignment ✅ Video Processing: Works with provided test videos and live camera input
+
+3.0 Grade Requirements
+✅ TUIO Integration: Complete TUIO framework implementation ✅ Client-Server Communication: Stable data transmission to test clients ✅ Compatibility: Works with TUIODemo and TUIODump
+
+2.0 Grade Requirements
+✅ Custom Multi-Touch Client: Full-featured client application ✅ Object Manipulation: Translation, scaling, and rotation of objects ✅ Continuous Gestures: Real-time multi-touch gesture processing
+
+1.0-1.7 Grade Requirements
+✅ Complex Gesture Recognition: $1 algorithm implementation for discrete gestures ✅ Simple Gestures: Circle and line detection using mathematical algorithms ✅ Comprehensive Application: Mind mapping tool covering all interaction types
+
+Technical Features
+- Real-time video processing with background subtraction
+- Blob tracking with Hungarian algorithm for ID consistency
+- TUIO 2.0 protocol implementation
+- $1 Gesture Recognizer for shape detection
+- Multi-touch gestures: pinch-to-zoom, rotation, translation
+- Mind mapping functionality with node connections
+- File I/O operations for saving/loading projects
+Customizable UI with themes and controls
+
+# How to Run
+The only file you need to care about is multitouch_client.py which contains all the funtional code, other files are imported to the `multitouch_client.py` to help it run.
+1. Run the command: This for testing
+```
+python main_application.py --client-only
+```
+
+2. Run the TuioSimulator.jar (download link on moodle): This will help you demonstrate the finger actions:
+
+TUIO_simulator tutorials:
+
+-------
+* Dragging objects onto the white table surface will make them visible
+  for the "virtual sensor". An activated object is marked with a green frame.
+  The corresponding object ID number is written onto the object surface.
+
+* Shift-Dragging an object is equivalent to lifting an object from the surface.
+
+* Right-Dragging an object rotates it.
+  The black bar within the object indicates its current rotation angle. 
+
+* Shift-Right-Dragging is changing the face of volumetric objects.
+  Volumetric objects (e.g. cubes) are marked with a dot in their centre.
+
+* Simple mouse-dragging on the table creates cursor events
+
+* Press SHIFT while dragging to create a sticky cursor 
+
+* Continue to manipulate any sticky cursor by moving its gray area 
+
+* Remove sticky cursors by SHIFT clicking in its gray area 
+
+* Press CTRL while dragging to add a cursor to a group
+
+* Moving any cursor of a group will move the other group members
+
+* Remove cursors from a group by CTRL clicking in its dark gray area 
+
+* Choosing "Reset" from the "File" menu, resets the Simulator to its original state. 
+
+* Enabling "Verbose" in the "File" menu, will print TUIO events to the console. 
 
 
-
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+# Testing the Application
+1. Start the application:
+```
+    python main_application.py --client-only
 
 ```
-cd existing_repo
-git remote add origin https://code.fbi.h-da.de/chithien.nguyen/mutiltouch.git
-git branch -M main
-git push -uf origin main
-```
 
-## Integrate with your tools
+2. Gesture Recognition Test
+-   Draw shapes using the TUIO Simulator, but you have to follow the $1 Dollar gestures.
+-> it will detect the gestures you drew
 
-- [ ] [Set up project integrations](https://code.fbi.h-da.de/chithien.nguyen/mutiltouch/-/settings/integrations)
+3. Multi-Touch Gestures Test
+- Two-finger pinch: Scale objects
+- Two-finger rotation: Rotate objects
+- Single finger drag: Move objects
+- Three-finger tap: Open context menu
 
-## Collaborate with your team
+4. Mind Mapping Features Test
+- Node Creation
+- Connections
+- Context Menu
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+5. Keyboard Controls
 
-## Test and Deploy
+- E : Enter edit mode, allow you to create objects that you draw
+- Q: Quit the edit mode
+- Connection button: allow you to enter MindMap Mode so you can coonect nodes object together exactly like how mindmap works
+- ESC: Exit application
 
-Use the built-in continuous integration in GitLab.
-
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+# Gesture Recognition
+- Triangle - Creates triangle node
+- Rectangle - Creates rectangular node
+- Circle - Creates circular node
+- Star - Creates star-shaped node
+- Arrow - Creates directional indicator
+- Check - Marks completion
+- X - Deletion gesture
+- Line - Connects or deletes objects
